@@ -111,7 +111,12 @@ api.interceptors.response.use(
       const refreshToken = await getRefreshToken();
 
       if (!refreshToken) {
-        throw new Error('Refresh Token이 없습니다.');
+        processQueue(
+          new Error('로그인이 필요한 서비스입니다.'),
+          null
+        );
+
+        return Promise.reject(error);
       }
 
       // 기존 api가 아닌 axios로 요청하여 인터셉터 반복 방지
