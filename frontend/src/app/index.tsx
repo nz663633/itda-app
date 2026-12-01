@@ -77,7 +77,7 @@ export default function StartScreen() {
     const result = await res.json();
 
     if (!res.ok) {
-      throw new Error(result.message || '서버 로그인 실패');
+      throw new Error(result.error || '서버 로그인 실패');
     }
 
     // 서버에서 발급한 JWT 토큰 확인
@@ -108,6 +108,8 @@ export default function StartScreen() {
       await loginToServer(provider, socialToken);
 
     } catch (error) {
+      console.error('로그인 실패:', error);
+      
       Alert.alert(
         '로그인 실패',
         error instanceof Error ? error.message : '로그인 오류'
@@ -129,11 +131,27 @@ export default function StartScreen() {
   }, [response]);
 
   // 카카오 로그인
-  const handleKakaoLogin = () =>
-    handleSocialLogin('kakao', async () => {
+  const handleKakaoLogin = async () => {
+    console.log('1. 카카오 로그인 버튼 클릭');
+
+    try {
+      console.log('2. kakaoLogin 호출 직전');
+
       const kakaoToken = await kakaoLogin();
-      return kakaoToken.accessToken;
-    });
+
+      console.log('3. 카카오 토큰 발급 성공');
+
+      await loginToServer('kakao', kakaoToken.accessToken);
+
+      console.log('4. 백엔드 로그인 성공');
+    } catch (error) {
+      console.error('카카오 로그인 오류:', error);
+      Alert.alert(
+        '로그인 실패',
+        error instanceof Error ? error.message : '로그인 오류'
+      );
+    }
+  };
 
   // 네이버 로그인
   const handleNaverLogin = () =>
