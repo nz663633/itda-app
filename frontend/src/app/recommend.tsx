@@ -1,6 +1,6 @@
-// 여행 코스 화면.
-import AppTabs from '@/components/app-tabs';
-import { useState, useEffect } from 'react';
+// 여행지 추천 화면
+import { useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
 import {
   Alert,
   Image,
@@ -8,54 +8,27 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
-import api from '@/api/axios';
+import AppTabs from '@/components/app-tabs';
+import {
+  getPreferences,
+  savePreferences,
+  type PreferenceCategory,
+} from '@/api/preference';
+import {
+  getRegions,
+  getRecommendations,
+  getDestinationDetail,
+  type Region,
+  type Recommendation,
+  type DestinationDetail,
+} from '@/api/recommend';
 import {
   getCourses,
-  createCourse,
   addDestinationToCourse,
-  getCourseDetail,
-  removeDestinationFromCourse,
-  updateCourse,
-  deleteCourse,
   type Course,
-  type CourseDestination,
 } from '@/api/course';
-import { createBoard } from '@/api/board';
-
-//옵션 타입 
-type PreferenceOption = {
-  option_id: number;
-  option_name: string;
-};
-//카데고리 타입
-type PreferenceCategory = {
-  category_id: number;
-  category_name: string;
-  options: PreferenceOption[];
-};
-//지역 타입
-type Region = {
-  region_id: number;
-  region_name: string;
-};
-//추천 지역 상세 조회 타입 
-type DestinationDetail = {
-  destination_id: number;
-  destination_name: string;
-  region: {
-    region_id: number;
-    region_name: string;
-  };
-  address: string | null;
-  latitude: number;
-  longitude: number;
-  image_url: string | null;
-  description: string | null;
-  tags: string[];
-};
 
 export default function RecommendScreen() {
   // 여행지 추천 영역 열기/닫기
@@ -67,13 +40,77 @@ export default function RecommendScreen() {
   // 선택한 여행 스타일
   const [selectedStyles, setSelectedStyles] = useState<number[]>([]);
 
-  // 내 코스에 담긴 여행지
-  const [selectedPlaces, setSelectedPlaces] = useState([
-    '문학경기장',
-    '포케품은초밥',
-    '영종도',
-  ]);
+  // 서버에서 가져온 취향 질문
+  const [preferenceOptions, setPreferenceOptions] =
+    useState<PreferenceCategory[]>([]);
+  const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
+  const [loadingRecommendations, setLoadingRecommendations] = useState(false);
+  const [loadingPreferences, setLoadingPreferences] = useState(false);
 
+  // 지역 상태
+  const [regions, setRegions] = useState<Region[]>([]);
+  const [selectedRegionId, setSelectedRegionId] = useState<number | null>(null);
+
+  // 추천 여행지 상세 정보 상태
+  const [selectedDestination, setSelectedDestination] =
+    useState<DestinationDetail | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  // 내 코스 목록 (추천 여행지를 코스에 담을 때 사용)
+  const [courses, setCourses] = useState<Course[]>([]);
+
+  // 여행지를 담을 코스 선택
+  const [showCourseSelect, setShowCourseSelect] = useState(false);
+  const [selectedDestinationId, setSelectedDestinationId] =
+    useState<number | null>(null);
+  const [addingDestination, setAddingDestination] = useState(false);
+
+  // 취향 질문 조회
+  const loadPreferences = async () => {
+    try {
+      setLoadingPreferences(true);
+      const data = await getPreferences();
+      setPreferenceOptions(data);
+      console.log('취향 질문 조회 성공:', data);
+    } catch (error) {
+      console.error('취향 질문 조회 실패:', error);
+      Alert.alert('오류', '취향 옵션을 불러오지 못했습니다.');
+    } finally {
+      setLoadingPreferences(false);
+    }
+  };
+
+  // 지역 목록 조회
+  const loadRegions = async () => {
+    try {
+      const data = await getRegions();
+      setRegions(data);
+      console.log('지역 목록 조회 성공:', data);
+    } catch (error) {
+      console.error('지역 목록 조회 실패:', error);
+      Alert.alert('오류', '지역 목록을 불러오지 못했습니다.');
+    }
+  };
+
+  // 내 코스 목록 조회
+  const loadCourses = async () => {
+    try {
+      const data = await getCourses();
+      setCourses(data);
+      console.log('내 코스 조회 성공:', data);
+    } catch (error) {
+      console.error('내 코스 조회 실패:', error);
+      Alert.alert('오류', '코스 목록을 불러오지 못했습니다.');
+    }
+  };
+
+  useEffect(() => {
+    loadPreferences();
+    loadRegions();
+    loadCourses();
+  }, []);
+
+  // 여행 스타일 선택
   const toggleStyle = (optionId: number) => {
     setSelectedStyles((prev) =>
       prev.includes(optionId)
@@ -82,338 +119,90 @@ export default function RecommendScreen() {
     );
   };
 
-  const addPlace = (name: string) => {
-    if (!selectedPlaces.includes(name)) {
-      setSelectedPlaces([...selectedPlaces, name]);
-    }
-  };
-
   // 추천 초기화
   const resetRecommendation = () => {
     setSelectedStyles([]);
+    setRecommendations([]);
     setShowRecommendations(false);
   };
 
-  // 서버에서 가져온 취향 질문
-  const [preferenceOptions, setPreferenceOptions] =
-    useState<PreferenceCategory[]>([]);
-
-  const [recommendations, setRecommendations] = useState<any[]>([]);
-
-  const [loadingPreferences, setLoadingPreferences] = useState(false);
-
-  // 내 코스 목록
-  const [courses, setCourses] = useState<Course[]>([]);
-
-  const [loadingCourses, setLoadingCourses] = useState(false);
-
-  // 취향 질문 조회
-  const getPreferences = async () => {
-    try {
-      setLoadingPreferences(true);
-
-      const response = await api.get('/preferences/options');
-
-      console.log('취향 질문 조회 성공:', response.data);
-
-      setPreferenceOptions(response.data.categories);
-    } catch (error) {
-      console.error('취향 질문 조회 실패:', error);
-    } finally {
-      setLoadingPreferences(false);
-    }
-  };
-
-  // 내 코스 목록 조회
-  const loadCourses = async () => {
-    try {
-      setLoadingCourses(true);
-
-      const data = await getCourses();
-      setCourses(data);
-
-      console.log('내 코스 조회 성공:', data);
-    } catch (error) {
-      console.error('내 코스 조회 실패:', error);
-    } finally {
-      setLoadingCourses(false);
-    }
-  };
-  // 코스 상세 조회
-  const handleCourseDetail = async (courseId: number) => {
-    try {
-      const data = await getCourseDetail(courseId);
-      setSelectedCourse(data);
-      setEditingCourseTitle(data.course_title);
-
-      console.log('코스 상세 조회 성공:', data);
-    } catch (error) {
-      console.error('코스 상세 조회 실패:', error);
-      alert('코스 상세 정보를 불러오지 못했습니다.');
-    }
-  };
-  //코스에서 여행지 삭제
-  const handleRemoveDestination = async (destinationId: number) => {
-    if (!selectedCourse) return;
-
-    try {
-      await removeDestinationFromCourse(
-        selectedCourse.course_id,
-        destinationId
-      );
-
-      alert('여행지를 삭제했습니다.');
-
-      await handleCourseDetail(selectedCourse.course_id);
-      await loadCourses();
-    } catch (error) {
-      console.error('여행지 삭제 실패:', error);
-      alert('여행지 삭제에 실패했습니다.');
-    }
-  };
-
-  //코스 제목 수정
-  const handleUpdateCourse = async () => {
-    if (!selectedCourse || !editingCourseTitle.trim()) {
-      alert('코스 제목을 입력해 주세요.');
-      return;
-    }
-
-    try {
-      await updateCourse(
-        selectedCourse.course_id,
-        editingCourseTitle.trim()
-      );
-
-      alert('코스 제목을 수정했습니다.');
-
-      await handleCourseDetail(selectedCourse.course_id);
-      await loadCourses();
-    } catch (error) {
-      console.error('코스 수정 실패:', error);
-      alert('코스 수정에 실패했습니다.');
-    }
-  };
-
-
-  //코스 생성
-  const handleCreateCourse = async () => {
-    if (!courseTitle.trim()) {
-      alert('코스 제목을 입력해 주세요.');
-      return;
-    }
-
-    try {
-      setCreatingCourse(true);
-
-      await createCourse(courseTitle.trim());
-
-      alert('코스가 생성되었습니다.');
-
-      setCourseTitle('');
-      setShowCreateCourse(false);
-
-      // 코스 목록 새로고침
-      await loadCourses();
-    } catch (error) {
-      console.error('코스 생성 실패:', error);
-      alert('코스 생성에 실패했습니다.');
-    } finally {
-      setCreatingCourse(false);
-    }
-  };
-  // 코스 삭제 함수
-  const handleDeleteCourse = async (courseId: number) => {
-    try {
-      await deleteCourse(courseId);
-
-      alert('코스를 삭제했습니다.');
-
-      setSelectedCourse(null);
-      await loadCourses();
-    } catch (error) {
-      console.error('코스 삭제 실패:', error);
-      alert('코스 삭제에 실패했습니다.');
-    }
-  };
-
-  useEffect(() => {
-    getPreferences();
-    getRegions();
-    loadCourses();
-  }, []);
-
+  // 여행지 추천
   const handleRecommend = async () => {
     if (selectedStyles.length === 0) {
-      alert('취향을 하나 이상 선택해 주세요.');
+      Alert.alert('알림', '취향을 하나 이상 선택해 주세요.');
       return;
     }
 
     try {
-      // 1. 선택한 취향 DB에 저장
-      await api.put('/users/me/preferences', {
-        option_ids: selectedStyles,
-      });
+      setLoadingRecommendations(true);
+      setShowRecommendations(false);
+      setRecommendations([]);
 
-      // 2. 저장된 취향으로 여행지 추천 요청
-      const response = await api.get('/destinations/recommendations', {
-        params: {
-          limit: 10,
-          ...(selectedRegionId !== null && {
-            region_id: selectedRegionId,
-          }),
-        },
-      });
+      await savePreferences(selectedStyles);
+      const result = await getRecommendations(selectedRegionId);
 
-      // 3. 추천 결과 저장
-      setRecommendations(response.data.destinations);
+      setRecommendations(result);
       setShowRecommendations(true);
-
-      console.log('추천 결과:', response.data);
     } catch (error) {
       console.error('여행지 추천 실패:', error);
-      alert('추천을 불러오지 못했습니다.');
+      Alert.alert('추천 실패', '추천을 불러오지 못했습니다.');
+    } finally {
+      setLoadingRecommendations(false);
     }
   };
-  //지역 상태
-  const [regions, setRegions] = useState<Region[]>([]);
-  const [selectedRegionId, setSelectedRegionId] = useState<number | null>(null);
 
-  //지역 목록 조회
-  const getRegions = async () => {
-    try {
-      const response = await api.get('/regions');
-      setRegions(response.data.regions);
-      console.log('지역 목록 조회 성공:', response.data);
-    } catch (error) {
-      console.error('지역 목록 조회 실패:', error);
-    }
-  };
-  //추천 여행지 상세 정보 상태
-  const [selectedDestination, setSelectedDestination] =
-    useState<DestinationDetail | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
-
-  //상세 정보 조회
-  const getDestinationDetail = async (destinationId: number) => {
+  // 여행지 상세 정보 조회
+  const handleDestinationDetail = async (destinationId: number) => {
     try {
       setLoadingDetail(true);
-
-      const response = await api.get(`/destinations/${destinationId}`);
-
-      setSelectedDestination(response.data);
-      console.log('여행지 상세 조회 성공:', response.data);
+      const data = await getDestinationDetail(destinationId);
+      setSelectedDestination(data);
+      console.log('여행지 상세 조회 성공:', data);
     } catch (error) {
       console.error('여행지 상세 조회 실패:', error);
-      alert('여행지 상세 정보를 불러오지 못했습니다.');
+      Alert.alert('오류', '여행지 상세 정보를 불러오지 못했습니다.');
     } finally {
       setLoadingDetail(false);
     }
   };
 
-  // 코스 생성 UI
-  const [showCreateCourse, setShowCreateCourse] = useState(false);
-  const [courseTitle, setCourseTitle] = useState('');
-  const [creatingCourse, setCreatingCourse] = useState(false);
-
-  // 여행지를 담을 코스 선택
-  const [showCourseSelect, setShowCourseSelect] = useState(false);
-  const [selectedDestinationId, setSelectedDestinationId] =
-    useState<number | null>(null);
-  const [addingDestination, setAddingDestination] = useState(false);
-  //코스 선택
+  // 코스 선택
   const openCourseSelect = (destinationId: number) => {
     setSelectedDestinationId(destinationId);
     setShowCourseSelect(true);
   };
-  //코스에 여행지 추가 함수 
+
+  // 코스에 여행지 추가
   const handleAddToCourse = async (courseId: number) => {
-    if (selectedDestinationId === null) return;
+    if (!selectedDestination) return;
 
     try {
       setAddingDestination(true);
 
       await addDestinationToCourse(
         courseId,
-        selectedDestinationId
+        selectedDestination.destination_id
       );
 
-      alert('코스에 여행지를 추가했습니다.');
-
       setShowCourseSelect(false);
-      setSelectedDestinationId(null);
 
-      await loadCourses();
+      Alert.alert('완료', '코스에 여행지를 추가했습니다.', [
+        {
+          text: '코스 확인하기',
+          onPress: () => router.replace('/course'),
+        },
+        {
+          text: '계속 추천받기',
+          style: 'cancel',
+        },
+      ]);
     } catch (error) {
-      console.error('코스에 여행지 추가 실패:', error);
-      alert('여행지를 추가하지 못했습니다. 이미 포함된 여행지인지 확인해 주세요.');
+      Alert.alert('오류', '여행지를 추가하지 못했습니다.');
     } finally {
       setAddingDestination(false);
     }
   };
-
-  // 선택한 코스 상세 정보
-  const [selectedCourse, setSelectedCourse] = useState<{
-    course_id: number;
-    course_title: string;
-    destinations: CourseDestination[];
-  } | null>(null);
-
-  // 코스 제목 수정
-  const [editingCourseTitle, setEditingCourseTitle] = useState('');
-
-  // 여행 완료 및 트래블보드 생성
-  const handleCompleteCourse = () => {
-    if (!selectedCourse) return;
-
-    if (selectedCourse.destinations.length === 0) {
-      Alert.alert('알림', '여행지가 담긴 코스만 여행 완료할 수 있습니다.');
-      return;
-    }
-
-    Alert.alert(
-      '여행 완료',
-      '이 코스를 트래블보드에 기록할까요?',
-      [
-        { text: '취소', style: 'cancel' },
-        {
-          text: '기록하기',
-          onPress: async () => {
-            try {
-              // 한국 현지 날짜 기준
-              const today = new Date();
-              const visitedAt = [
-                today.getFullYear(),
-                String(today.getMonth() + 1).padStart(2, '0'),
-                String(today.getDate()).padStart(2, '0'),
-              ].join('-');
-
-              await createBoard({
-                course_id: selectedCourse.course_id,
-                board_title: editingCourseTitle.trim() || '나의 여행',
-                board_context: '',
-                visited_at: visitedAt,
-              });
-
-              Alert.alert(
-                '등록 완료',
-                '트래블보드에 여행 기록이 생성되었습니다.',
-                [
-                  {
-                    text: '확인',
-                    onPress: () => setSelectedCourse(null),
-                  },
-                ]
-              );
-            } catch (error) {
-              console.error('트래블보드 생성 실패:', error);
-              Alert.alert('오류', '트래블보드 생성에 실패했습니다.');
-            }
-          },
-        },
-      ]
-    );
-  };
+  const router = useRouter();
 
   return (
     <View style={styles.container}>
@@ -465,55 +254,19 @@ export default function RecommendScreen() {
           {showTravelFinder && (
             <View style={styles.findTravelContent}>
               {/* 여행 스타일 */}
-              <Text style={styles.sectionTitle}>
-                여행 스타일
-              </Text>
-              <View style={styles.tagContainer}>
-
-                <Text style={styles.sectionTitle}>여행 지역 선택</Text>
-                <Pressable
-                  style={[
-                    styles.tag,
-                    selectedRegionId === null && styles.selectedTag,
-                  ]}
-                  onPress={() => setSelectedRegionId(null)}
-                >
-                  <Text
-                    style={[
-                      styles.tagText,
-                      selectedRegionId === null && styles.selectedTagText,
-                    ]}
-                  >
-                    전체
-                  </Text>
-                </Pressable>
-
-                {regions.map((region) => (
-                  <Pressable
-                    key={region.region_id}
-                    style={[
-                      styles.tag,
-                      selectedRegionId === region.region_id && styles.selectedTag,
-                    ]}
-                    onPress={() => setSelectedRegionId(region.region_id)}
-                  >
-                    <Text
-                      style={[
-                        styles.tagText,
-                        selectedRegionId === region.region_id && styles.selectedTagText,
-                      ]}
-                    >
-                      {region.region_name}
-                    </Text>
-                  </Pressable>
-                ))}
+              <View style={styles.filterSection}>
+                <Text style={styles.filterTitle}>여행 스타일</Text>
 
                 {loadingPreferences ? (
-                  <Text>취향 옵션을 불러오는 중...</Text>
+                  <Text style={styles.loadingText}>취향 옵션을 불러오는 중...</Text>
+                ) : preferenceOptions.length === 0 ? (
+                  <Text style={styles.loadingText}>
+                    등록된 여행 스타일이 없습니다.
+                  </Text>
                 ) : (
                   preferenceOptions.map((category) => (
-                    <View key={category.category_id}>
-                      <Text style={styles.sectionTitle}>
+                    <View key={category.category_id} style={styles.preferenceGroup}>
+                      <Text style={styles.categoryTitle}>
                         {category.category_name}
                       </Text>
 
@@ -543,13 +296,60 @@ export default function RecommendScreen() {
                     </View>
                   ))
                 )}
-
               </View>
+
+              {/* 여행 지역 선택 */}
+              <View style={styles.filterSection}>
+                <Text style={styles.filterTitle}>여행 지역 선택</Text>
+
+                <View style={styles.tagContainer}>
+                  <Pressable
+                    style={[
+                      styles.tag,
+                      selectedRegionId === null && styles.selectedTag,
+                    ]}
+                    onPress={() => setSelectedRegionId(null)}
+                  >
+                    <Text
+                      style={[
+                        styles.tagText,
+                        selectedRegionId === null && styles.selectedTagText,
+                      ]}
+                    >
+                      전체
+                    </Text>
+                  </Pressable>
+
+                  {regions.map((region) => (
+                    <Pressable
+                      key={region.region_id}
+                      style={[
+                        styles.tag,
+                        selectedRegionId === region.region_id && styles.selectedTag,
+                      ]}
+                      onPress={() => setSelectedRegionId(region.region_id)}
+                    >
+                      <Text
+                        style={[
+                          styles.tagText,
+                          selectedRegionId === region.region_id &&
+                          styles.selectedTagText,
+                        ]}
+                      >
+                        {region.region_name}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+
+
 
               {/* 추천받기 */}
               <Pressable
                 style={styles.recommendButton}
                 onPress={handleRecommend}
+                disabled={loadingRecommendations}
               >
                 <Image
                   source={require('../../assets/images/tabIcons/recommend.png')}
@@ -557,7 +357,7 @@ export default function RecommendScreen() {
                 />
 
                 <Text style={styles.recommendButtonText}>
-                  추천받기
+                  {loadingRecommendations ? '추천하는 중...' : '추천받기'}
                 </Text>
               </Pressable>
 
@@ -571,35 +371,44 @@ export default function RecommendScreen() {
                       </Text>
 
                       <Text style={styles.resultDescription}>
-                        다지지님에게 맞는 여행지예요.
+                        선택한 취향과 잘 맞는 여행지예요.
                       </Text>
                     </View>
 
-                    <Pressable
-                      onPress={resetRecommendation}
-                    >
+                    <Pressable onPress={resetRecommendation}>
                       <Text style={styles.resetText}>
                         초기화
                       </Text>
                     </Pressable>
                   </View>
 
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.destinationList}
-                  >
-                    {recommendations.map((destination) => (
-                      <DestinationCard
-                        key={destination.destination_id}
-                        name={destination.destination_name}
-                        description={destination.region?.region_name ?? ''}
-                        onAdd={() => openCourseSelect(destination.destination_id)}
-                        onDetail={() => getDestinationDetail(destination.destination_id)}
-                      />
-                    ))}
-                  </ScrollView>
-
+                  {recommendations.length === 0 ? (
+                    <Text style={styles.description}>
+                      조건에 맞는 추천 여행지가 없습니다.
+                      다른 지역이나 취향을 선택해 보세요.
+                    </Text>
+                  ) : (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.destinationList}
+                    >
+                      {recommendations.map((destination) => (
+                        <View key={destination.destination_id}>
+                          <DestinationCard
+                            name={destination.destination_name}
+                            description={destination.region?.region_name ?? ''}
+                            onAdd={() =>
+                              openCourseSelect(destination.destination_id)
+                            }
+                            onDetail={() =>
+                              handleDestinationDetail(destination.destination_id)
+                            }
+                          />
+                        </View>
+                      ))}
+                    </ScrollView>
+                  )}
                 </View>
               )}
 
@@ -658,170 +467,6 @@ export default function RecommendScreen() {
             </View>
           )}
         </View>
-
-        {/* 내 코스 */}
-        <View style={styles.section}>
-          <View style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}>
-            <Text style={styles.sectionTitle}>내 코스</Text>
-
-            <Pressable
-              onPress={() => setShowCreateCourse(true)}
-              style={styles.addDestinationButton}
-            >
-              <Text style={styles.addDestinationText}>
-                ＋ 코스 만들기
-              </Text>
-            </Pressable>
-          </View>
-
-          <Text style={styles.description}>
-            저장한 여행 코스를 확인하고 관리할 수 있어요.
-          </Text>
-
-          {/* 코스 생성 입력창 */}
-          {showCreateCourse && (
-            <View style={styles.destinationCard}>
-              <Text style={styles.sectionTitle}>
-                새 코스 만들기
-              </Text>
-
-              <TextInput
-                style={styles.input}
-                placeholder="코스 제목을 입력하세요."
-                value={courseTitle}
-                onChangeText={setCourseTitle}
-                maxLength={50}
-              />
-
-              <View style={{ flexDirection: 'row', gap: 10, }}>
-                <Pressable
-                  style={styles.addDestinationButton}
-                  onPress={() => {
-                    setShowCreateCourse(false);
-                    setCourseTitle('');
-                  }}
-                >
-                  <Text style={styles.addDestinationText}>취소</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.addDestinationButton}
-                  onPress={handleCreateCourse}
-                  disabled={creatingCourse}
-                >
-                  <Text style={styles.addDestinationText}>
-                    {creatingCourse ? '생성 중...' : '생성하기'}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          )}
-
-          {/* 내 코스 목록 */}
-          {loadingCourses ? (
-            <Text>코스 목록을 불러오는 중...</Text>
-          ) : courses.length === 0 ? (
-            <Text>아직 생성한 코스가 없습니다.</Text>
-          ) : (
-            courses.map((course) => (
-              <SavedTravelCard
-                key={course.course_id}
-                title={course.course_title}
-                destinationCount={course.destination_count}
-                onPress={() => handleCourseDetail(course.course_id)}
-              />
-            ))
-          )}
-
-          {/* 코스 상세 정보 */}
-          {selectedCourse && (
-            <View style={styles.destinationCard}>
-              <Text style={styles.sectionTitle}>
-                코스 상세 정보
-              </Text>
-
-              {/* 코스 제목 수정 */}
-              <TextInput
-                style={styles.input}
-                value={editingCourseTitle}
-                onChangeText={setEditingCourseTitle}
-                placeholder="코스 제목"
-                maxLength={50}
-              />
-
-              <Pressable
-                style={styles.addDestinationButton}
-                onPress={handleUpdateCourse}
-              >
-                <Text style={styles.addDestinationText}>
-                  제목 수정
-                </Text>
-              </Pressable>
-
-              {/* 여행지 목록 */}
-              <Text>
-                선택한 여행지 {selectedCourse.destinations.length}곳
-              </Text>
-
-              {selectedCourse.destinations.length === 0 ? (
-                <Text>아직 담긴 여행지가 없습니다.</Text>
-              ) : (
-                selectedCourse.destinations.map((destination) => (
-                  <View
-                    key={destination.destination_id}
-                    style={{
-                      flexDirection: 'row',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      marginVertical: 8,
-                    }}
-                  >
-                    <Text>
-                      {destination.visit_order}. {destination.destination_name}
-                    </Text>
-
-                    <Pressable
-                      onPress={() =>
-                        handleRemoveDestination(destination.destination_id)
-                      }
-                    >
-                      <Text style={{ color: 'red' }}>삭제</Text>
-                    </Pressable>
-                  </View>
-                ))
-              )}
-
-              {/* 여행 완료 및 트래블보드 생성 */}
-              <Pressable
-                style={styles.addDestinationButton}
-                onPress={handleCompleteCourse}
-              >
-                <Text style={styles.addDestinationText}>
-                  여행 완료하고 트래블보드 만들기
-                </Text>
-              </Pressable>
-
-              {/* 코스 삭제 */}
-              <Pressable
-                style={styles.addDestinationButton}
-                onPress={() => handleDeleteCourse(selectedCourse.course_id)}
-              >
-                <Text style={{ color: 'red' }}>코스 삭제</Text>
-              </Pressable>
-
-              {/* 상세 정보 닫기 */}
-              <Pressable onPress={() => setSelectedCourse(null)}>
-                <Text>상세 정보 닫기</Text>
-              </Pressable>
-            </View>
-          )}
-
-        </View>
-
       </ScrollView>
 
       {/* 코스 선택 */}
@@ -862,36 +507,6 @@ export default function RecommendScreen() {
   );
 }
 
-/* 여행 스타일 태그 */
-function Tag({
-  text,
-  selected,
-  onPress,
-}: {
-  text: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      style={[
-        styles.tag,
-        selected && styles.selectedTag,
-      ]}
-      onPress={onPress}
-    >
-      <Text
-        style={[
-          styles.tagText,
-          selected && styles.selectedTagText,
-        ]}
-      >
-        {text}
-      </Text>
-    </Pressable>
-  );
-}
-
 /* 추천 여행지 카드 */
 function DestinationCard({
   name,
@@ -927,57 +542,6 @@ function DestinationCard({
         </Text>
       </Pressable>
     </View>
-  );
-}
-
-/* 선택한 여행지 */
-function PlaceItem({
-  number,
-  name,
-}: {
-  number: number;
-  name: string;
-}) {
-  return (
-    <View style={styles.placeItem}>
-      <Text style={styles.placeNumber}>{number}</Text>
-
-      <Text style={styles.placeName}>{name}</Text>
-
-      <Text style={styles.dragIcon}>☰</Text>
-    </View>
-  );
-}
-
-/* 저장한 코스 */
-function SavedTravelCard({
-  title,
-  destinationCount,
-  onPress,
-}: {
-  title: string;
-  destinationCount: number;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      style={styles.savedTravelCard}
-      onPress={onPress}
-    >
-      <View style={styles.savedTravelInfo}>
-        <Text style={styles.savedTravelTitle}>
-          {title}
-        </Text>
-
-        <Text style={styles.savedTravelPlaces}>
-          여행지 {destinationCount}곳
-        </Text>
-      </View>
-
-      <Text style={styles.editText}>
-        상세 보기 →
-      </Text>
-    </Pressable>
   );
 }
 
@@ -1066,6 +630,34 @@ const styles = StyleSheet.create({
   },
 
   /* 여행 스타일 */
+  filterSection: {
+    marginBottom: 24,
+  },
+
+  filterTitle: {
+    fontSize: 17,
+    fontWeight: 'bold',
+    color: '#222222',
+    marginBottom: 14,
+  },
+
+  preferenceGroup: {
+    marginBottom: 18,
+  },
+
+  categoryTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#666666',
+    marginBottom: 10,
+  },
+
+  loadingText: {
+    fontSize: 13,
+    color: '#999999',
+    marginBottom: 10,
+  },
+
   tagContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1075,17 +667,21 @@ const styles = StyleSheet.create({
   tag: {
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 20,
-    backgroundColor: '#EAF4F5',
+    borderRadius: 22,
+    backgroundColor: '#F2F6F7',
+    borderWidth: 1,
+    borderColor: '#E1EAEC',
   },
 
   tagText: {
     fontSize: 14,
     color: '#4C8F99',
+    fontWeight: '500',
   },
 
   selectedTag: {
     backgroundColor: '#5EB1BF',
+    borderColor: '#5EB1BF',
   },
 
   selectedTagText: {
