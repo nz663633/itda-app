@@ -15,9 +15,12 @@ import {
   getBoardDetail,
   updateBoard,
   deleteBoard,
+  createBoard,
   type Board,
   type BoardDetail,
 } from '@/api/board';
+
+import { getCourses, type Course } from '@/api/course';
 
 export default function BoardScreen() {
 
@@ -35,6 +38,10 @@ export default function BoardScreen() {
   const [boardContext, setBoardContext] = useState('');
   const [visitedAt, setVisitedAt] = useState('');
 
+  const [courses, setCourses] = useState<Course[]>([]);
+
+  const [memoEditing, setMemoEditing] = useState(false);
+
   // 내 보드 목록 불러오기
   const loadBoards = async () => {
     try {
@@ -49,10 +56,71 @@ export default function BoardScreen() {
     }
   };
 
+  const loadCourses = async () => {
+    try {
+      const data = await getCourses();
+      setCourses(data);
+    } catch (error) {
+      console.error('코스 목록 조회 실패:', error);
+      Alert.alert('오류', '코스 목록을 불러오지 못했습니다.');
+    }
+  };
+
+
   // 화면 진입 시 보드 목록 조회
   useEffect(() => {
     loadBoards();
+    loadCourses();
   }, []);
+
+  const handleSelectCourse = async (course: Course) => {
+    try {
+      setLoading(true);
+
+      // 이미 해당 코스로 만든 보드가 있는지 확인
+      const existingBoard = boards.find(
+        (board) => board.course_id === course.course_id
+      );
+
+      if (existingBoard) {
+        await handleBoardDetail(existingBoard.board_id);
+        return;
+      }
+
+      // 오늘 날짜
+      const today = new Date();
+      const visitedAt = [
+        today.getFullYear(),
+        String(today.getMonth() + 1).padStart(2, '0'),
+        String(today.getDate()).padStart(2, '0'),
+      ].join('-');
+
+      // 보드 생성
+      await createBoard({
+        course_id: course.course_id,
+        board_title: course.course_title,
+        board_context: `${course.course_title} 여행 기록`,
+        visited_at: visitedAt,
+      });
+
+      // 생성된 보드 목록 다시 조회
+      const updatedBoards = await getBoards();
+      setBoards(updatedBoards);
+
+      const newBoard = updatedBoards.find(
+        (board) => board.course_id === course.course_id
+      );
+
+      if (newBoard) {
+        await handleBoardDetail(newBoard.board_id);
+      } else {
+        Alert.alert('오류', '생성된 보드를 찾을 수 없습니다.');
+      }
+    } catch (error: any) {
+      console.error('보드 생성 실패:', error);
+      Alert.alert('오류', '보드 생성에 실패했습니다.');
+    }
+  };
 
   // 보드 상세 조회
   const handleBoardDetail = async (boardId: number) => {
@@ -79,7 +147,6 @@ export default function BoardScreen() {
     try {
       await updateBoard(selectedTravel, {
         board_title: boardTitle,
-        board_context: boardContext,
         visited_at: visitedAt,
       });
 
@@ -152,40 +219,35 @@ export default function BoardScreen() {
                 onChangeText={setBoardTitle}
                 placeholder="보드 제목"
               />
-              <TextInput
-                style={styles.memoInput}
-                value={boardContext}
-                onChangeText={setBoardContext}
-                placeholder="여행 메모"
-                multiline
-              />
+
               <TextInput
                 style={styles.expenseInput}
                 value={visitedAt}
                 onChangeText={setVisitedAt}
                 placeholder="방문일 (YYYY-MM-DD)"
               />
+
               <Pressable style={styles.saveButton} onPress={handleUpdateBoard}>
                 <Text style={styles.saveButtonText}>수정 저장</Text>
               </Pressable>
             </>
           ) : (
             <>
-              <Text style={styles.description}>
-                {selectedBoard?.board_context || '작성된 메모가 없습니다.'}
-              </Text>
-              <Pressable
-                style={styles.saveButton}
-                onPress={() => setEditing(true)}
-              >
-                <Text style={styles.saveButtonText}>보드 수정</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.saveButton, { backgroundColor: '#D66A6A' }]}
-                onPress={handleDeleteBoard}
-              >
-                <Text style={styles.saveButtonText}>보드 삭제</Text>
-              </Pressable>
+              <View style={styles.buttonContainer}>
+                <Pressable
+                  style={styles.editButton}
+                  onPress={handleUpdateBoard}
+                >
+                  <Text style={styles.editButtonText}>보드 수정</Text>
+                </Pressable>
+
+                <Pressable
+                  style={styles.deleteButton}
+                  onPress={handleDeleteBoard}
+                >
+                  <Text style={styles.deleteButtonText}>보드 삭제</Text>
+                </Pressable>
+              </View>
             </>
           )}
 
@@ -236,26 +298,64 @@ export default function BoardScreen() {
           {activeTab === '메모' && (
             <View style={styles.tabContent}>
               <Text style={styles.sectionTitle}>여행 기록</Text>
-              <Text style={styles.description}>
-                여행에서 있었던 일을 기록해보세요.
-              </Text>
 
-              <TextInput
-                style={styles.memoInput}
-                placeholder="메모를 작성해보세요."
-                placeholderTextColor="#AAAAAA"
-                multiline
-                textAlignVertical="top"
-              />
+              {memoEditing ? (
+                <>
+                  <TextInput
+                    style={styles.memoInput}
+                    value={boardContext}
+                    onChangeText={setBoardContext}
+                    placeholder="메모를 작성해보세요."
+                    placeholderTextColor="#AAAAAA"
+                    multiline
+                    textAlignVertical="top"
+                  />
 
-              <Pressable style={styles.saveButton}>
-                <Text style={styles.saveButtonText}>
-                  메모 저장
-                </Text>
-              </Pressable>
+                  <Pressable
+                    style={styles.saveButton}
+                    onPress={async () => {
+                      if (!selectedTravel) return;
+
+                      try {
+                        await updateBoard(selectedTravel, {
+                          board_title: boardTitle,
+                          board_context: boardContext,
+                          visited_at: visitedAt,
+                        });
+
+                        const updatedBoard = await getBoardDetail(selectedTravel);
+                        setSelectedBoard(updatedBoard);
+                        setBoardContext(updatedBoard.board_context ?? '');
+                        setMemoEditing(false);
+
+                        Alert.alert('완료', '메모가 저장되었습니다.');
+                      } catch (error) {
+                        console.error('메모 저장 실패:', error);
+                        Alert.alert('오류', '메모 저장에 실패했습니다.');
+                      }
+                    }}
+                  >
+                    <Text style={styles.saveButtonText}>메모 저장</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.description}>
+                    {selectedBoard?.board_context || '작성된 메모가 없습니다.'}
+                  </Text>
+
+                  <Pressable
+                    style={styles.saveButton}
+                    onPress={() => setMemoEditing(true)}
+                  >
+                    <Text style={styles.saveButtonText}>
+                      {boardContext ? '메모 수정' : '메모 작성'}
+                    </Text>
+                  </Pressable>
+                </>
+              )}
             </View>
           )}
-
           {/* 가계부 */}
           {activeTab === '가계부' && (
             <View style={styles.tabContent}>
@@ -304,46 +404,52 @@ export default function BoardScreen() {
       >
         <Text style={styles.title}>트래블보드</Text>
 
+
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>내 여행</Text>
 
-
           {loading ? (
-            <Text>보드 목록을 불러오는 중...</Text>
-          ) : boards.length === 0 ? (
+            <Text>여행 목록을 불러오는 중...</Text>
+          ) : courses.length === 0 ? (
             <Text style={styles.description}>
-              아직 등록된 여행 보드가 없습니다.
+              아직 생성한 코스가 없습니다.
             </Text>
           ) : (
-            boards.map((board) => (
-              <Pressable
-                key={board.board_id}
-                style={styles.travelCard}
-                onPress={() => handleBoardDetail(board.board_id)}
-              >
-                <View style={styles.travelInfo}>
-                  <Text style={styles.travelTitle}>
-                    {board.board_title}
-                  </Text>
+            courses.map((course) => {
+              const hasBoard = boards.some(
+                (board) => board.course_id === course.course_id
+              );
 
-                  <Text style={styles.travelDate}>
-                    {board.visited_at}
-                  </Text>
+              return (
+                <Pressable
+                  key={course.course_id}
+                  style={styles.travelCard}
+                  onPress={() => handleSelectCourse(course)}
+                >
+                  <View style={styles.travelInfo}>
+                    <Text style={styles.travelTitle}>
+                      {course.course_title}
+                    </Text>
 
-                  <Text style={styles.travelPlaces}>
-                    {board.places
-                      .map((place) => place.destination_name)
-                      .join(' · ')}
-                  </Text>
-                </View>
+                    <Text style={styles.travelPlaces}>
+                      여행지 {course.destination_count}곳
+                    </Text>
 
-                <Text style={styles.arrow}>›</Text>
-              </Pressable>
-            ))
+                    <Text style={styles.travelDate}>
+                      {hasBoard ? '여행 기록 보기' : '선택하여 트래블보드 만들기'}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.arrow}>›</Text>
+                </Pressable>
+              );
+            })
           )}
-
-
         </View>
+
+
+
+
       </ScrollView>
 
       <AppTabs />
@@ -453,6 +559,35 @@ const styles = StyleSheet.create({
   backLabel: {
     fontSize: 14,
     color: '#666666',
+  },
+
+  buttonContainer: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+    marginTop: 10,
+  },
+  editButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#EAF4F5',
+  },
+  editButtonText: {
+    fontSize: 12,
+    color: '#5EB1BF',
+    fontWeight: '600',
+  },
+  deleteButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#F5F5F5',
+  },
+  deleteButtonText: {
+    fontSize: 12,
+    color: '#888888',
+    fontWeight: '600',
   },
 
   date: {

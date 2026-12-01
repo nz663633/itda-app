@@ -8,7 +8,7 @@ const tabs = [
     icon: require('../../assets/images/tabIcons/home.png'),
   },
   {
-    path: '/recommend' as const,
+    path: '/course' as const,
     icon: require('../../assets/images/tabIcons/recommend.png'),
   },
   {
@@ -28,7 +28,8 @@ export default function AppTabs() {
   return (
     <View style={styles.container}>
       {tabs.map((tab) => {
-        const selected = pathname === tab.path;
+        const selected = pathname === tab.path ||
+          (tab.path === '/course' && pathname === '/course');
 
         return (
           <Pressable
@@ -39,8 +40,8 @@ export default function AppTabs() {
             ]}
             onPress={() => router.push(tab.path)}
           >
-            <Image source={tab.icon} 
-                   style={[styles.icon, selected && styles.selectedIcon,]} />
+            <Image source={tab.icon}
+              style={[styles.icon, selected && styles.selectedIcon,]} />
           </Pressable>
         );
       })}
@@ -77,13 +78,13 @@ const styles = StyleSheet.create({
   },
 
   selectedIcon: {
-  tintColor: '#FFFFFF',
-},
+    tintColor: '#FFFFFF',
+  },
 
   icon: {
     width: 24,
     height: 24,
     resizeMode: 'contain',
-    tintColor : '#98c3cb'
+    tintColor: '#98c3cb'
   },
 });

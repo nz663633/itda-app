@@ -34,7 +34,7 @@ export type Board = {
 // 보드 상세 타입
 export type BoardDetail = Board & {
   board_context: string | null;
-  photos: unknown[];
+  photos: BoardPhoto[];
   expenses: unknown[];
   created_at: string;
   updated_at: string;
@@ -68,5 +68,35 @@ export const updateBoard = async (
 // 보드 삭제
 export const deleteBoard = async (boardId: number) => {
   const response = await api.delete(`/boards/${boardId}`);
+  return response.data;
+};
+
+// 사진 타입
+export type BoardPhoto = {
+  image_id: number;
+  image_url: string;
+};
+
+// 사진 등록
+export const addBoardPhoto = async (
+  boardId: number,
+  imageUrl: string
+) => {
+  const response = await api.post(`/boards/${boardId}/photos`, {
+    image_url: imageUrl,
+  });
+
+  return response.data as BoardPhoto;
+};
+
+// 사진 삭제
+export const deleteBoardPhoto = async (
+  boardId: number,
+  photoId: number
+) => {
+  const response = await api.delete(
+    `/boards/${boardId}/photos/${photoId}`
+  );
+
   return response.data;
 };

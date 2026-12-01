@@ -71,3 +71,18 @@ export const removeDestinationFromCourse = async (
   );
   return response.data;
 };
+
+// 코스 내 여행지 순서 변경
+export const updateCourseDestinationOrder = async (
+  courseId: number,
+  destinationIds: number[]
+) => {
+  const response = await api.patch(
+    `/courses/${courseId}/destinations/order`,
+    {
+      destination_ids: destinationIds,
+    }
+  );
+
+  return response.data;
+};
