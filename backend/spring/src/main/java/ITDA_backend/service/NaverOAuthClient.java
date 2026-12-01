@@ -21,7 +21,10 @@ public class NaverOAuthClient {
                     .body(Map.class);
 
             // 네이버는 사용자 정보가 "response" 안에 한 번 더 들어 있어
-            Map response = (Map) body.get("response");
+            Map response = (body != null) ? (Map) body.get("response") : null;
+            if (response == null || response.get("id") == null) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "소셜 인증 실패");
+            }
 
             String name = (String) response.get("nickname");
             if (name == null) {

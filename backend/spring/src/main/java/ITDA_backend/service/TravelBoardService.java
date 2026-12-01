@@ -29,7 +29,7 @@ public class TravelBoardService {
                     "course_id, visited_at은 필수입니다");
         }
         String title = requireText(req.boardTitle(), "제목을 입력해주세요");
-        String context = requireText(req.boardContext(), "내용을 입력해주세요");
+        String context = optionalText(req.boardContext());
 
         Course course = courseRepository.findById(req.courseId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "코스를 찾을 수 없습니다"));
@@ -76,7 +76,7 @@ public class TravelBoardService {
 
         // 보낸 값만 검사 (null이면 안 바꾸는 거니까 통과)
         String title = (req.boardTitle() != null) ? requireText(req.boardTitle(), "제목을 입력해주세요") : null;
-        String context = (req.boardContext() != null) ? requireText(req.boardContext(), "내용을 입력해주세요") : null;
+        String context = (req.boardContext() != null) ? req.boardContext().trim() : null;
 
         b.update(title, context, req.visitedAt());
         return new BoardResponse.Update(b.getBoardId(), b.getBoardTitle(), b.getBoardContext(), b.getVisitedAt());
@@ -104,6 +104,12 @@ public class TravelBoardService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
         }
         return value.trim();
+    }
+
+    // 본문은 비워도 됨 (여행 완료 시 빈 보드를 먼저 만들고 나중에 작성)
+    // DB board_context가 NOT NULL이라 null은 ""로 바꿔서 저장
+    private String optionalText(String value) {
+        return value == null ? "" : value.trim();
     }
 
     // 코스가 삭제된 보드면 null

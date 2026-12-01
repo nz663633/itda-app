@@ -20,11 +20,17 @@ public class KakaoOAuthClient {
                     .retrieve()
                     .body(Map.class);
 
+            if (body == null || body.get("id") == null) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "소셜 인증 실패");
+            }
+
+            // 닉네임 동의를 안 하면 properties나 nickname이 없을 수 있음 → null로 넘김
             Map properties = (Map) body.get("properties");
+            String nickname = (properties != null) ? (String) properties.get("nickname") : null;
             return new SocialUserInfo(
                     String.valueOf(body.get("id")),
                     null,
-                    (String) properties.get("nickname"));
+                    nickname);
         } catch (HttpClientErrorException e) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "소셜 인증 실패");
         }

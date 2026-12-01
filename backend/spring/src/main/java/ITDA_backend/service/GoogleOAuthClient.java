@@ -20,6 +20,10 @@ public class GoogleOAuthClient {
                     .retrieve()
                     .body(Map.class);
 
+            if (body == null || body.get("sub") == null) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "소셜 인증 실패");
+            }
+
             return new SocialUserInfo(
                     (String) body.get("sub"),
                     (String) body.get("email"),
