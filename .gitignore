@@ -45,4 +45,4 @@ Desktop.ini
 *.ntvs*
 *.njsproj
 *.sln
-*.sw?
+*.sw?.vscode/
