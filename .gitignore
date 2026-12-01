@@ -45,4 +45,5 @@ Desktop.ini
 *.ntvs*
 *.njsproj
 *.sln
-*.sw?.vscode/
+*.sw?
+.vscode/
