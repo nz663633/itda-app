@@ -2,8 +2,10 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import {
+  ActivityIndicator,
   Alert,
   Image,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,9 +32,10 @@ import {
   type Course,
 } from '@/api/course';
 
+const PRIMARY = '#5EB1BF';
+
 export default function RecommendScreen() {
-  // 여행지 추천 영역 열기/닫기
-  const [showTravelFinder, setShowTravelFinder] = useState(false);
+  const router = useRouter();
 
   // 추천 결과 표시
   const [showRecommendations, setShowRecommendations] = useState(false);
@@ -71,7 +74,6 @@ export default function RecommendScreen() {
       setLoadingPreferences(true);
       const data = await getPreferences();
       setPreferenceOptions(data);
-      console.log('취향 질문 조회 성공:', data);
     } catch (error) {
       console.error('취향 질문 조회 실패:', error);
       Alert.alert('오류', '취향 옵션을 불러오지 못했습니다.');
@@ -85,7 +87,6 @@ export default function RecommendScreen() {
     try {
       const data = await getRegions();
       setRegions(data);
-      console.log('지역 목록 조회 성공:', data);
     } catch (error) {
       console.error('지역 목록 조회 실패:', error);
       Alert.alert('오류', '지역 목록을 불러오지 못했습니다.');
@@ -97,7 +98,6 @@ export default function RecommendScreen() {
     try {
       const data = await getCourses();
       setCourses(data);
-      console.log('내 코스 조회 성공:', data);
     } catch (error) {
       console.error('내 코스 조회 실패:', error);
       Alert.alert('오류', '코스 목록을 불러오지 못했습니다.');
@@ -122,6 +122,7 @@ export default function RecommendScreen() {
   // 추천 초기화
   const resetRecommendation = () => {
     setSelectedStyles([]);
+    setSelectedRegionId(null);
     setRecommendations([]);
     setShowRecommendations(false);
   };
@@ -143,9 +144,10 @@ export default function RecommendScreen() {
 
       setRecommendations(result);
       setShowRecommendations(true);
-    } catch (error) {
-      console.error('여행지 추천 실패:', error);
-      Alert.alert('추천 실패', '추천을 불러오지 못했습니다.');
+    } catch (error: any) {
+      console.log('추천 API 오류 상태:', error.response?.status);
+      console.log('추천 API 오류 내용:', error.response?.data);
+      Alert.alert('오류', '여행지를 추천받지 못했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setLoadingRecommendations(false);
     }
@@ -157,7 +159,6 @@ export default function RecommendScreen() {
       setLoadingDetail(true);
       const data = await getDestinationDetail(destinationId);
       setSelectedDestination(data);
-      console.log('여행지 상세 조회 성공:', data);
     } catch (error) {
       console.error('여행지 상세 조회 실패:', error);
       Alert.alert('오류', '여행지 상세 정보를 불러오지 못했습니다.');
@@ -166,35 +167,32 @@ export default function RecommendScreen() {
     }
   };
 
-  // 코스 선택
+  // 코스 선택 열기
   const openCourseSelect = (destinationId: number) => {
     setSelectedDestinationId(destinationId);
     setShowCourseSelect(true);
   };
 
+  // 바텀시트 닫기
+  const closeSheet = () => {
+    setShowCourseSelect(false);
+    setSelectedDestination(null);
+  };
+
   // 코스에 여행지 추가
   const handleAddToCourse = async (courseId: number) => {
-    if (!selectedDestination) return;
+    if (selectedDestinationId === null) return;
 
     try {
       setAddingDestination(true);
+      await addDestinationToCourse(courseId, selectedDestinationId);
 
-      await addDestinationToCourse(
-        courseId,
-        selectedDestination.destination_id
-      );
-
-      setShowCourseSelect(false);
+      closeSheet();
+      loadCourses();
 
       Alert.alert('완료', '코스에 여행지를 추가했습니다.', [
-        {
-          text: '코스 확인하기',
-          onPress: () => router.replace('/course'),
-        },
-        {
-          text: '계속 추천받기',
-          style: 'cancel',
-        },
+        { text: '코스 확인하기', onPress: () => router.replace('/course') },
+        { text: '계속 추천받기', style: 'cancel' },
       ]);
     } catch (error) {
       Alert.alert('오류', '여행지를 추가하지 못했습니다.');
@@ -202,7 +200,8 @@ export default function RecommendScreen() {
       setAddingDestination(false);
     }
   };
-  const router = useRouter();
+
+  const sheetVisible = showCourseSelect || selectedDestination !== null;
 
   return (
     <View style={styles.container}>
@@ -210,338 +209,379 @@ export default function RecommendScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
-        {/* 페이지 제목 */}
-        <Text style={styles.title}>여행</Text>
+        {/* 헤더 */}
+        <View style={styles.header}>
+          <Pressable
+            style={styles.backButton}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/course'))}
+            hitSlop={8}
+          >
+            <Text style={styles.backButtonText}>‹</Text>
+          </Pressable>
+          <Text style={styles.headerTitle}>여행지 추천</Text>
+          <View style={styles.backButton} />
+        </View>
 
+        <Text style={styles.title}>어떤 여행을{'\n'}떠나고 싶으세요?</Text>
         <Text style={styles.pageDescription}>
-          나만의 여행을 계획해보세요.
+          취향과 지역을 고르면 딱 맞는 여행지를 찾아드려요.
         </Text>
 
-        {/* 여행지 추천 */}
-        <View style={styles.section}>
-          <View style={styles.recommendHeader}>
-            <View style={styles.recommendHeaderText}>
-              <Text style={styles.recommendTitle}>
-                여행지 추천
-              </Text>
-
-              {!showTravelFinder && (
-                <Text style={styles.recommendDescription}>
-                  원하는 여행지를 추천받아보세요.
-                </Text>
-              )}
+        {/* STEP 1. 여행 스타일 */}
+        <View style={styles.card}>
+          <View style={styles.stepHeader}>
+            <View style={styles.stepBadge}>
+              <Text style={styles.stepBadgeText}>1</Text>
             </View>
-
-            {/* 열기 / 닫기 */}
-            <Pressable
-              style={styles.openButton}
-              onPress={() => {
-                setShowTravelFinder(!showTravelFinder);
-
-                // 닫을 때 추천 결과도 닫기
-                if (showTravelFinder) {
-                  setShowRecommendations(false);
-                }
-              }}
-            >
-              <Text style={styles.openButtonText}>
-                {showTravelFinder ? '×' : '→'}
+            <Text style={styles.cardTitle}>여행 스타일</Text>
+            {selectedStyles.length > 0 && (
+              <Text style={styles.selectedCount}>
+                {selectedStyles.length}개 선택
               </Text>
-            </Pressable>
+            )}
           </View>
 
-          {/* 추천 영역 */}
-          {showTravelFinder && (
-            <View style={styles.findTravelContent}>
-              {/* 여행 스타일 */}
-              <View style={styles.filterSection}>
-                <Text style={styles.filterTitle}>여행 스타일</Text>
-
-                {loadingPreferences ? (
-                  <Text style={styles.loadingText}>취향 옵션을 불러오는 중...</Text>
-                ) : preferenceOptions.length === 0 ? (
-                  <Text style={styles.loadingText}>
-                    등록된 여행 스타일이 없습니다.
-                  </Text>
-                ) : (
-                  preferenceOptions.map((category) => (
-                    <View key={category.category_id} style={styles.preferenceGroup}>
-                      <Text style={styles.categoryTitle}>
-                        {category.category_name}
-                      </Text>
-
-                      <View style={styles.tagContainer}>
-                        {category.options.map((option) => (
-                          <Pressable
-                            key={option.option_id}
-                            style={[
-                              styles.tag,
-                              selectedStyles.includes(option.option_id) &&
-                              styles.selectedTag,
-                            ]}
-                            onPress={() => toggleStyle(option.option_id)}
-                          >
-                            <Text
-                              style={[
-                                styles.tagText,
-                                selectedStyles.includes(option.option_id) &&
-                                styles.selectedTagText,
-                              ]}
-                            >
-                              {option.option_name}
-                            </Text>
-                          </Pressable>
-                        ))}
-                      </View>
-                    </View>
-                  ))
-                )}
-              </View>
-
-              {/* 여행 지역 선택 */}
-              <View style={styles.filterSection}>
-                <Text style={styles.filterTitle}>여행 지역 선택</Text>
-
-                <View style={styles.tagContainer}>
-                  <Pressable
-                    style={[
-                      styles.tag,
-                      selectedRegionId === null && styles.selectedTag,
-                    ]}
-                    onPress={() => setSelectedRegionId(null)}
-                  >
-                    <Text
-                      style={[
-                        styles.tagText,
-                        selectedRegionId === null && styles.selectedTagText,
-                      ]}
-                    >
-                      전체
-                    </Text>
-                  </Pressable>
-
-                  {regions.map((region) => (
-                    <Pressable
-                      key={region.region_id}
-                      style={[
-                        styles.tag,
-                        selectedRegionId === region.region_id && styles.selectedTag,
-                      ]}
-                      onPress={() => setSelectedRegionId(region.region_id)}
-                    >
-                      <Text
-                        style={[
-                          styles.tagText,
-                          selectedRegionId === region.region_id &&
-                          styles.selectedTagText,
-                        ]}
-                      >
-                        {region.region_name}
-                      </Text>
-                    </Pressable>
+          {loadingPreferences ? (
+            <ActivityIndicator color={PRIMARY} style={{ marginVertical: 16 }} />
+          ) : preferenceOptions.length === 0 ? (
+            <Text style={styles.emptyText}>등록된 여행 스타일이 없습니다.</Text>
+          ) : (
+            preferenceOptions.map((category, index) => (
+              <View
+                key={category.category_id}
+                style={[styles.preferenceGroup, index === 0 && { marginTop: 0 }]}
+              >
+                <Text style={styles.categoryTitle}>{category.category_name}</Text>
+                <View style={styles.chipContainer}>
+                  {category.options.map((option) => (
+                    <Chip
+                      key={option.option_id}
+                      label={option.option_name}
+                      selected={selectedStyles.includes(option.option_id)}
+                      onPress={() => toggleStyle(option.option_id)}
+                    />
                   ))}
                 </View>
               </View>
+            ))
+          )}
+        </View>
 
+        {/* STEP 2. 여행 지역 */}
+        <View style={styles.card}>
+          <View style={styles.stepHeader}>
+            <View style={styles.stepBadge}>
+              <Text style={styles.stepBadgeText}>2</Text>
+            </View>
+            <Text style={styles.cardTitle}>여행 지역</Text>
+          </View>
 
+          <View style={styles.chipContainer}>
+            <Chip
+              label="전체"
+              selected={selectedRegionId === null}
+              onPress={() => setSelectedRegionId(null)}
+            />
+            {regions.map((region) => (
+              <Chip
+                key={region.region_id}
+                label={region.region_name}
+                selected={selectedRegionId === region.region_id}
+                onPress={() => setSelectedRegionId(region.region_id)}
+              />
+            ))}
+          </View>
+        </View>
 
-              {/* 추천받기 */}
+        {/* 추천받기 */}
+        <Pressable
+          style={({ pressed }) => [
+            styles.recommendButton,
+            selectedStyles.length === 0 && styles.recommendButtonDisabled,
+            pressed && { opacity: 0.85 },
+          ]}
+          onPress={handleRecommend}
+          disabled={loadingRecommendations}
+        >
+          {loadingRecommendations ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={styles.recommendButtonText}>
+              {selectedStyles.length === 0
+                ? '취향을 선택해 주세요'
+                : '추천받기'}
+            </Text>
+          )}
+        </Pressable>
+
+        {/* 추천 결과 */}
+        {showRecommendations && (
+          <View style={styles.resultSection}>
+            <View style={styles.resultHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.resultTitle}>
+                  추천 여행지{' '}
+                  <Text style={styles.resultCount}>{recommendations.length}</Text>
+                </Text>
+                <Text style={styles.resultDescription}>
+                  선택한 취향과 잘 맞는 여행지예요.
+                </Text>
+              </View>
+              <Pressable style={styles.resetButton} onPress={resetRecommendation}>
+                <Text style={styles.resetText}>초기화</Text>
+              </Pressable>
+            </View>
+
+            {recommendations.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyTitle}>조건에 맞는 여행지가 없어요</Text>
+                <Text style={styles.emptyText}>
+                  다른 지역이나 취향을 선택해 보세요.
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.destinationList}>
+                {recommendations.map((destination, index) => (
+                  <DestinationCard
+                    key={destination.destination_id}
+                    rank={index + 1}
+                    destination={destination}
+                    onAdd={() => openCourseSelect(destination.destination_id)}
+                    onDetail={() =>
+                      handleDestinationDetail(destination.destination_id)
+                    }
+                  />
+                ))}
+              </View>
+            )}
+          </View>
+        )}
+      </ScrollView>
+
+      {/* 상세 정보 로딩 */}
+      {loadingDetail && (
+        <View style={styles.loadingOverlay}>
+          <ActivityIndicator size="large" color={PRIMARY} />
+        </View>
+      )}
+
+      {/* 바텀시트: 여행지 상세 / 코스 선택 */}
+      <Modal
+        visible={sheetVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={closeSheet}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={closeSheet} />
+        <View style={styles.sheet}>
+          <View style={styles.sheetHandle} />
+
+          {showCourseSelect ? (
+            <>
+              <Text style={styles.sheetTitle}>어느 코스에 담을까요?</Text>
+              <Text style={styles.sheetSubtitle}>
+                여행지를 추가할 코스를 선택하세요.
+              </Text>
+
+              {courses.length === 0 ? (
+                <View style={styles.emptyBox}>
+                  <Text style={styles.emptyTitle}>아직 만든 코스가 없어요</Text>
+                  <Pressable
+                    style={[styles.primaryButton, { marginTop: 14, alignSelf: 'stretch' }]}
+                    onPress={() => {
+                      closeSheet();
+                      router.replace('/course');
+                    }}
+                  >
+                    <Text style={styles.primaryButtonText}>코스 만들러 가기</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <ScrollView style={{ maxHeight: 320 }}>
+                  {courses.map((course) => (
+                    <Pressable
+                      key={course.course_id}
+                      style={({ pressed }) => [
+                        styles.courseItem,
+                        pressed && { backgroundColor: '#EAF4F5' },
+                      ]}
+                      onPress={() => handleAddToCourse(course.course_id)}
+                      disabled={addingDestination}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.courseTitle} numberOfLines={1}>
+                          {course.course_title}
+                        </Text>
+                        <Text style={styles.courseMeta}>
+                          여행지 {course.destination_count}곳
+                        </Text>
+                      </View>
+                      <Text style={styles.courseAdd}>＋</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              )}
+
               <Pressable
-                style={styles.recommendButton}
-                onPress={handleRecommend}
-                disabled={loadingRecommendations}
+                style={styles.secondaryButton}
+                onPress={() =>
+                  selectedDestination ? setShowCourseSelect(false) : closeSheet()
+                }
               >
-                <Image
-                  source={require('../../assets/images/tabIcons/recommend.png')}
-                  style={styles.recommendIcon}
-                />
-
-                <Text style={styles.recommendButtonText}>
-                  {loadingRecommendations ? '추천하는 중...' : '추천받기'}
+                <Text style={styles.secondaryButtonText}>
+                  {selectedDestination ? '뒤로' : '취소'}
                 </Text>
               </Pressable>
-
-              {/* 추천 결과 */}
-              {showRecommendations && (
-                <View style={styles.recommendResult}>
-                  <View style={styles.resultHeader}>
-                    <View>
-                      <Text style={styles.resultTitle}>
-                        추천 여행지
-                      </Text>
-
-                      <Text style={styles.resultDescription}>
-                        선택한 취향과 잘 맞는 여행지예요.
-                      </Text>
-                    </View>
-
-                    <Pressable onPress={resetRecommendation}>
-                      <Text style={styles.resetText}>
-                        초기화
-                      </Text>
-                    </Pressable>
-                  </View>
-
-                  {recommendations.length === 0 ? (
-                    <Text style={styles.description}>
-                      조건에 맞는 추천 여행지가 없습니다.
-                      다른 지역이나 취향을 선택해 보세요.
-                    </Text>
-                  ) : (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.destinationList}
-                    >
-                      {recommendations.map((destination) => (
-                        <View key={destination.destination_id}>
-                          <DestinationCard
-                            name={destination.destination_name}
-                            description={destination.region?.region_name ?? ''}
-                            onAdd={() =>
-                              openCourseSelect(destination.destination_id)
-                            }
-                            onDetail={() =>
-                              handleDestinationDetail(destination.destination_id)
-                            }
-                          />
-                        </View>
-                      ))}
-                    </ScrollView>
-                  )}
-                </View>
-              )}
-
-              {loadingDetail && (
-                <Text>상세 정보를 불러오는 중...</Text>
-              )}
-
-              {selectedDestination && (
-                <View style={styles.destinationCard}>
-                  {/* 여행지 사진 */}
-                  {selectedDestination.image_url && (
+            </>
+          ) : (
+            selectedDestination && (
+              <>
+                <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
+                  {selectedDestination.image_url ? (
                     <Image
                       source={{ uri: selectedDestination.image_url }}
-                      style={{ width: '100%', height: 200, borderRadius: 12 }}
+                      style={styles.detailImage}
                       resizeMode="cover"
                     />
+                  ) : (
+                    <View style={[styles.detailImage, styles.imagePlaceholder]}>
+                      <Text style={styles.imageText}>사진 없음</Text>
+                    </View>
                   )}
 
-                  {/* 여행지 이름 */}
-                  <Text style={styles.destinationName}>
+                  <Text style={styles.regionLabel}>
+                    {selectedDestination.region?.region_name}
+                  </Text>
+                  <Text style={styles.detailName}>
                     {selectedDestination.destination_name}
                   </Text>
 
-                  {/* 지역 및 주소 */}
-                  <Text style={styles.destinationDescription}>
-                    {selectedDestination.region?.region_name}
-                  </Text>
-
-                  <Text>
-                    {selectedDestination.address ?? '주소 정보 없음'}
-                  </Text>
-
-                  {/* 여행지 설명 */}
-                  <Text>
-                    {selectedDestination.description ?? '소개 정보 없음'}
-                  </Text>
-
-                  {/* 태그 */}
-                  <View style={styles.tagContainer}>
-                    {selectedDestination.tags?.map((tag: string) => (
-                      <View key={tag} style={styles.tag}>
-                        <Text style={styles.tagText}>{tag}</Text>
-                      </View>
-                    ))}
+                  <View style={styles.addressRow}>
+                    <Text style={styles.addressText}>
+                      {selectedDestination.address ?? '주소 정보 없음'}
+                    </Text>
                   </View>
 
-                  {/* 닫기 */}
+                  <Text style={styles.detailDescription}>
+                    {selectedDestination.description ?? '소개 정보가 아직 없어요.'}
+                  </Text>
+
+                  {selectedDestination.tags?.length > 0 && (
+                    <View style={[styles.chipContainer, { marginTop: 14 }]}>
+                      {selectedDestination.tags.map((tag) => (
+                        <View key={tag} style={styles.smallTag}>
+                          <Text style={styles.smallTagText}>#{tag}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </ScrollView>
+
+                <View style={styles.sheetActions}>
                   <Pressable
-                    onPress={() => setSelectedDestination(null)}
+                    style={[styles.secondaryButton, { flex: 1, marginTop: 0 }]}
+                    onPress={closeSheet}
                   >
-                    <Text>닫기</Text>
+                    <Text style={styles.secondaryButtonText}>닫기</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.primaryButton, { flex: 2 }]}
+                    onPress={() =>
+                      openCourseSelect(selectedDestination.destination_id)
+                    }
+                  >
+                    <Text style={styles.primaryButtonText}>＋ 코스에 담기</Text>
                   </Pressable>
                 </View>
-              )}
-
-            </View>
+              </>
+            )
           )}
         </View>
-      </ScrollView>
-
-      {/* 코스 선택 */}
-      {showCourseSelect && (
-        <View style={styles.destinationCard}>
-          <Text style={styles.sectionTitle}>
-            여행지를 담을 코스를 선택하세요.
-          </Text>
-
-          {courses.length === 0 ? (
-            <Text>먼저 코스를 만들어 주세요.</Text>
-          ) : (
-            courses.map((course) => (
-              <Pressable
-                key={course.course_id}
-                style={styles.addDestinationButton}
-                onPress={() => handleAddToCourse(course.course_id)}
-                disabled={addingDestination}
-              >
-                <Text style={styles.addDestinationText}>
-                  {course.course_title}
-                  {' '}({course.destination_count}곳)
-                </Text>
-              </Pressable>
-            ))
-          )}
-
-          <Pressable
-            onPress={() => setShowCourseSelect(false)}
-          >
-            <Text>취소</Text>
-          </Pressable>
-        </View>
-      )}
+      </Modal>
 
       <AppTabs />
     </View>
   );
 }
 
+/* 선택 칩 */
+function Chip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      style={({ pressed }) => [
+        styles.chip,
+        selected && styles.chipSelected,
+        pressed && { opacity: 0.7 },
+      ]}
+      onPress={onPress}
+    >
+      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 /* 추천 여행지 카드 */
 function DestinationCard({
-  name,
-  description,
+  rank,
+  destination,
   onAdd,
   onDetail,
 }: {
-  name: string;
-  description: string;
+  rank: number;
+  destination: Recommendation;
   onAdd: () => void;
   onDetail: () => void;
 }) {
   return (
-    <View style={styles.destinationCard}>
-      <Pressable onPress={onDetail}>
-        <View style={styles.destinationImage}>
-          <Text style={styles.imageText}>사진</Text>
-        </View>
+    <Pressable
+      style={({ pressed }) => [
+        styles.destinationCard,
+        pressed && { opacity: 0.7 },
+      ]}
+      onPress={onDetail}
+    >
+      <View style={styles.rankBadge}>
+        <Text style={styles.rankText}>{rank}</Text>
+      </View>
 
-        <Text style={styles.destinationName}>{name}</Text>
-
-        <Text style={styles.destinationDescription}>
-          {description}
+      <View style={{ flex: 1 }}>
+        <Text style={styles.regionLabel}>{destination.region?.region_name}</Text>
+        <Text style={styles.destinationName} numberOfLines={1}>
+          {destination.destination_name}
         </Text>
-      </Pressable>
+
+        {destination.matched_options?.length > 0 && (
+          <View style={styles.matchedRow}>
+            {destination.matched_options.slice(0, 3).map((option) => (
+              <View key={option} style={styles.smallTag}>
+                <Text style={styles.smallTagText}>#{option}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
 
       <Pressable
-        style={styles.addDestinationButton}
+        style={({ pressed }) => [
+          styles.addButton,
+          pressed && { opacity: 0.8 },
+        ]}
         onPress={onAdd}
+        hitSlop={6}
       >
-        <Text style={styles.addDestinationText}>
-          ＋ 코스에 담기
-        </Text>
+        <Text style={styles.addButtonText}>＋</Text>
       </Pressable>
-    </View>
+    </Pressable>
   );
 }
 
@@ -553,118 +593,116 @@ const styles = StyleSheet.create({
 
   content: {
     paddingHorizontal: 20,
-    paddingTop: 70,
-    paddingBottom: 100,
+    paddingTop: 56,
+    paddingBottom: 110,
   },
 
-  /* 페이지 */
+  /* 헤더 */
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 20,
+  },
+
+  backButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  backButtonText: {
+    fontSize: 32,
+    lineHeight: 34,
+    color: '#333333',
+  },
+
+  headerTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333333',
+  },
+
   title: {
-    fontSize: 28,
+    fontSize: 26,
+    lineHeight: 34,
     fontWeight: 'bold',
     color: '#222222',
   },
 
   pageDescription: {
     marginTop: 8,
+    marginBottom: 20,
     fontSize: 14,
-    color: '#777777',
+    color: '#7A8A8D',
   },
 
-  section: {
-    marginTop: 30,
+  /* 카드 */
+  card: {
+    marginBottom: 14,
+    padding: 18,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#EEEEEE',
+    backgroundColor: '#FFFFFF',
   },
 
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#222222',
-    marginBottom: 12,
-  },
-
-  description: {
-    fontSize: 13,
-    color: '#888888',
+  stepHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginBottom: 14,
   },
 
-  /* 여행지 추천 */
-  recommendHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-
-  recommendHeaderText: {
-    flex: 1,
-  },
-
-  recommendTitle: {
-    fontSize: 19,
-    fontWeight: 'bold',
-    color: '#222222',
-  },
-
-  recommendDescription: {
-    marginTop: 5,
-    fontSize: 13,
-    color: '#888888',
-  },
-
-  openButton: {
-    width: 42,
-    height: 42,
-    marginLeft: 12,
-    borderRadius: 21,
-    backgroundColor: '#EAF4F5',
+  stepBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    marginRight: 8,
+    backgroundColor: PRIMARY,
     justifyContent: 'center',
     alignItems: 'center',
   },
 
-  openButtonText: {
-    fontSize: 25,
-    fontWeight: '300',
-    color: '#5EB1BF',
+  stepBadgeText: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
   },
 
-  findTravelContent: {
-    marginTop: 18,
-  },
-
-  /* 여행 스타일 */
-  filterSection: {
-    marginBottom: 24,
-  },
-
-  filterTitle: {
-    fontSize: 17,
+  cardTitle: {
+    flex: 1,
+    fontSize: 16,
     fontWeight: 'bold',
     color: '#222222',
-    marginBottom: 14,
+  },
+
+  selectedCount: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: PRIMARY,
   },
 
   preferenceGroup: {
-    marginBottom: 18,
+    marginTop: 16,
   },
 
   categoryTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#666666',
-    marginBottom: 10,
-  },
-
-  loadingText: {
     fontSize: 13,
-    color: '#999999',
-    marginBottom: 10,
+    fontWeight: '600',
+    color: '#8A9A9D',
+    marginBottom: 8,
   },
 
-  tagContainer: {
+  /* 칩 */
+  chipContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
   },
 
-  tag: {
+  chip: {
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 22,
@@ -673,94 +711,248 @@ const styles = StyleSheet.create({
     borderColor: '#E1EAEC',
   },
 
-  tagText: {
+  chipSelected: {
+    backgroundColor: PRIMARY,
+    borderColor: PRIMARY,
+  },
+
+  chipText: {
     fontSize: 14,
     color: '#4C8F99',
     fontWeight: '500',
   },
 
-  selectedTag: {
-    backgroundColor: '#5EB1BF',
-    borderColor: '#5EB1BF',
-  },
-
-  selectedTagText: {
+  chipTextSelected: {
     color: '#FFFFFF',
     fontWeight: 'bold',
   },
 
-  /* 추천받기 */
+  /* 추천받기 버튼 */
   recommendButton: {
-    alignSelf: 'center',
+    height: 56,
+    marginTop: 6,
+    borderRadius: 16,
+    backgroundColor: PRIMARY,
+    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 20,
   },
 
-  recommendIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#5EB1BF',
-    padding: 14,
-    tintColor: '#FFFFFF',
+  recommendButtonDisabled: {
+    backgroundColor: '#B8DCE2',
   },
 
   recommendButtonText: {
-    marginTop: 5,
-    fontSize: 11,
-    color: '#555555',
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
   },
 
   /* 추천 결과 */
-  recommendResult: {
-    marginTop: 24,
-    paddingTop: 20,
-    borderTopWidth: 1,
-    borderTopColor: '#EEEEEE',
+  resultSection: {
+    marginTop: 32,
   },
 
   resultHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'flex-end',
     marginBottom: 14,
   },
 
   resultTitle: {
-    fontSize: 17,
+    fontSize: 20,
     fontWeight: 'bold',
     color: '#222222',
   },
 
+  resultCount: {
+    color: PRIMARY,
+  },
+
   resultDescription: {
     marginTop: 4,
-    fontSize: 12,
-    color: '#888888',
+    fontSize: 13,
+    color: '#7A8A8D',
+  },
+
+  resetButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E3ECEE',
   },
 
   resetText: {
     fontSize: 12,
-    color: '#999999',
-    textDecorationLine: 'underline',
+    fontWeight: '600',
+    color: '#7A8A8D',
   },
 
-  /* 추천 여행지 카드 */
   destinationList: {
-    gap: 12,
+    gap: 10,
   },
 
   destinationCard: {
-    width: 170,
-    padding: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: '#EEEEEE',
-    borderRadius: 16,
     backgroundColor: '#FFFFFF',
   },
 
-  destinationImage: {
-    height: 100,
-    borderRadius: 10,
+  rankBadge: {
+    width: 44,
+    height: 44,
+    marginRight: 14,
+    borderRadius: 14,
+    backgroundColor: '#EAF6F8',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  rankText: {
+    fontSize: 17,
+    fontWeight: 'bold',
+    color: PRIMARY,
+  },
+
+  regionLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: PRIMARY,
+  },
+
+  destinationName: {
+    marginTop: 2,
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#222222',
+  },
+
+  matchedRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+    marginTop: 8,
+  },
+
+  smallTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: '#F2F6F7',
+  },
+
+  smallTagText: {
+    fontSize: 11,
+    color: '#6B7C7F',
+  },
+
+  addButton: {
+    width: 36,
+    height: 36,
+    marginLeft: 10,
+    borderRadius: 18,
+    backgroundColor: PRIMARY,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  addButtonText: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+  },
+
+  /* 빈 상태 */
+  emptyBox: {
+    alignItems: 'center',
+    paddingVertical: 28,
+    paddingHorizontal: 20,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#EEEEEE',
+    backgroundColor: '#FFFFFF',
+  },
+
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: 'bold',
+    color: '#444444',
+    marginBottom: 4,
+  },
+
+  emptyText: {
+    fontSize: 13,
+    color: '#8A9A9D',
+  },
+
+  loadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(255,255,255,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  /* 바텀시트 */
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+
+  sheet: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 34,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    backgroundColor: '#FFFFFF',
+  },
+
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    marginBottom: 16,
+    backgroundColor: '#DDE4E6',
+  },
+
+  sheetTitle: {
+    fontSize: 19,
+    fontWeight: 'bold',
+    color: '#222222',
+  },
+
+  sheetSubtitle: {
+    marginTop: 4,
+    marginBottom: 14,
+    fontSize: 13,
+    color: '#7A8A8D',
+  },
+
+  sheetActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 18,
+  },
+
+  /* 상세 */
+  detailImage: {
+    width: '100%',
+    height: 190,
+    borderRadius: 16,
+    marginBottom: 16,
+  },
+
+  imagePlaceholder: {
     backgroundColor: '#E8F3F5',
     justifyContent: 'center',
     alignItems: 'center',
@@ -771,176 +963,89 @@ const styles = StyleSheet.create({
     color: '#9AAEB2',
   },
 
-  destinationName: {
-    marginTop: 10,
-    fontSize: 17,
+  detailName: {
+    marginTop: 2,
+    fontSize: 22,
     fontWeight: 'bold',
     color: '#222222',
   },
 
-  destinationDescription: {
-    marginTop: 5,
-    fontSize: 12,
-    lineHeight: 17,
-    color: '#777777',
+  addressRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: 8,
   },
 
-  addDestinationButton: {
-    marginTop: 10,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: '#5EB1BF',
+  addressText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#6B7C7F',
+  },
+
+  detailDescription: {
+    marginTop: 14,
+    fontSize: 14,
+    lineHeight: 22,
+    color: '#444444',
+  },
+
+  /* 코스 선택 */
+  courseItem: {
+    flexDirection: 'row',
     alignItems: 'center',
-  },
-
-  addDestinationText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-
-  /* 내 코스 */
-  inputLabel: {
-    marginTop: 18,
+    padding: 14,
     marginBottom: 8,
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#444444',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#EEEEEE',
+    backgroundColor: '#FFFFFF',
   },
 
-  input: {
-    height: 48,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: '#DDDDDD',
-    borderRadius: 10,
-    fontSize: 14,
+  courseTitle: {
+    fontSize: 15,
+    fontWeight: 'bold',
     color: '#222222',
   },
 
-  dateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  courseMeta: {
+    marginTop: 2,
+    fontSize: 12,
+    color: '#8A9A9D',
   },
 
-  dateBox: {
-    flex: 1,
-    height: 48,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: '#DDDDDD',
-    borderRadius: 10,
-    justifyContent: 'center',
+  courseAdd: {
+    fontSize: 20,
+    color: PRIMARY,
+    fontWeight: 'bold',
   },
 
-  dateText: {
-    fontSize: 14,
-    color: '#444444',
-  },
-
-  dateSeparator: {
-    marginHorizontal: 10,
-    color: '#777777',
-  },
-
-  placeList: {
-    gap: 8,
-  },
-
-  placeItem: {
+  /* 버튼 */
+  primaryButton: {
     height: 50,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: '#F7F7F7',
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-
-  placeNumber: {
-    width: 25,
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#5EB1BF',
-  },
-
-  placeName: {
-    flex: 1,
-    fontSize: 14,
-    color: '#333333',
-  },
-
-  dragIcon: {
-    fontSize: 16,
-    color: '#AAAAAA',
-  },
-
-  addPlaceButton: {
-    height: 48,
-    marginTop: 12,
-    borderWidth: 1,
-    borderColor: '#5EB1BF',
-    borderRadius: 10,
+    borderRadius: 14,
+    backgroundColor: PRIMARY,
     justifyContent: 'center',
     alignItems: 'center',
   },
 
-  addPlaceText: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#5EB1BF',
-  },
-
-  saveButton: {
-    height: 52,
-    marginTop: 12,
-    borderRadius: 12,
-    backgroundColor: '#5EB1BF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  saveButtonText: {
+  primaryButtonText: {
     fontSize: 15,
     fontWeight: 'bold',
     color: '#FFFFFF',
   },
 
-  /* 내 여행 */
-  savedTravelCard: {
-    marginTop: 12,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#EEEEEE',
-    borderRadius: 16,
-    flexDirection: 'row',
+  secondaryButton: {
+    height: 50,
+    marginTop: 10,
+    borderRadius: 14,
+    backgroundColor: '#F2F6F7',
+    justifyContent: 'center',
     alignItems: 'center',
   },
 
-  savedTravelInfo: {
-    flex: 1,
-  },
-
-  savedTravelTitle: {
-    fontSize: 17,
-    fontWeight: 'bold',
-    color: '#222222',
-  },
-
-  savedTravelDate: {
-    marginTop: 5,
-    fontSize: 13,
-    color: '#777777',
-  },
-
-  savedTravelPlaces: {
-    marginTop: 8,
-    fontSize: 13,
-    color: '#555555',
-  },
-
-  editText: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: '#5EB1BF',
+  secondaryButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#556669',
   },
 });

@@ -39,8 +39,36 @@ export default function BoardScreen() {
   const [visitedAt, setVisitedAt] = useState('');
 
   const [courses, setCourses] = useState<Course[]>([]);
+  const [showCourseSelect, setShowCourseSelect] = useState(false);
 
   const [memoEditing, setMemoEditing] = useState(false);
+
+  // [추가] 새 보드 만들기 (코스 선택 → 이름/날짜 입력)
+  const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
+  const [newTitle, setNewTitle] = useState('');
+  const [newDate, setNewDate] = useState('');
+
+  // [추가] 오늘 날짜 (YYYY-MM-DD)
+  const getToday = () => {
+    const d = new Date();
+    return [
+      d.getFullYear(),
+      String(d.getMonth() + 1).padStart(2, '0'),
+      String(d.getDate()).padStart(2, '0'),
+    ].join('-');
+  };
+
+  // [추가] YYYY-MM-DD 형식 + 실제 존재하는 날짜인지 검사
+  const isValidDate = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const [y, m, d] = value.split('-').map(Number);
+    const date = new Date(y, m - 1, d);
+    return (
+      date.getFullYear() === y &&
+      date.getMonth() === m - 1 &&
+      date.getDate() === d
+    );
+  };
 
   // 내 보드 목록 불러오기
   const loadBoards = async () => {
@@ -73,52 +101,65 @@ export default function BoardScreen() {
     loadCourses();
   }, []);
 
+  // [변경] 1단계: 코스 선택 (바로 생성하지 않고 이름/날짜 입력 폼으로 이동)
   const handleSelectCourse = async (course: Course) => {
+    // 이미 보드가 있는 코스면 기존 보드를 연다
+    const existingBoard = boards.find(
+      (board) => board.course_id === course.course_id
+    );
+
+    if (existingBoard) {
+      await handleBoardDetail(existingBoard.board_id);
+      return;
+    }
+
+    setSelectedCourse(course);
+    setNewTitle(course.course_title); // 기본값: 코스 이름
+    setNewDate(getToday());           // 기본값: 오늘
+  };
+
+  // [추가] 2단계: 이름/날짜 입력 후 생성
+  const handleCreateBoard = async () => {
+    if (!selectedCourse) return;
+
+    if (!newTitle.trim()) {
+      Alert.alert('알림', '트래블보드 이름을 입력해주세요.');
+      return;
+    }
+    if (!isValidDate(newDate)) {
+      Alert.alert('알림', '날짜를 YYYY-MM-DD 형식으로 입력해주세요.\n예: 2026-12-02');
+      return;
+    }
+
     try {
       setLoading(true);
 
-      // 이미 해당 코스로 만든 보드가 있는지 확인
-      const existingBoard = boards.find(
-        (board) => board.course_id === course.course_id
-      );
-
-      if (existingBoard) {
-        await handleBoardDetail(existingBoard.board_id);
-        return;
-      }
-
-      // 오늘 날짜
-      const today = new Date();
-      const visitedAt = [
-        today.getFullYear(),
-        String(today.getMonth() + 1).padStart(2, '0'),
-        String(today.getDate()).padStart(2, '0'),
-      ].join('-');
-
-      // 보드 생성
-      await createBoard({
-        course_id: course.course_id,
-        board_title: course.course_title,
-        board_context: `${course.course_title} 여행 기록`,
-        visited_at: visitedAt,
+      const created = await createBoard({
+        course_id: selectedCourse.course_id,
+        board_title: newTitle.trim(),
+        board_context: `${selectedCourse.course_title} 여행 기록`,
+        visited_at: newDate,
       });
 
-      // 생성된 보드 목록 다시 조회
+      console.log('보드 생성 응답:', created);
+
+      // 목록 갱신 (뒤로가기 시 최신 목록이 보이도록)
       const updatedBoards = await getBoards();
       setBoards(updatedBoards);
 
-      const newBoard = updatedBoards.find(
-        (board) => board.course_id === course.course_id
-      );
+      setSelectedCourse(null);
+      setShowCourseSelect(false);
 
-      if (newBoard) {
-        await handleBoardDetail(newBoard.board_id);
-      } else {
-        Alert.alert('오류', '생성된 보드를 찾을 수 없습니다.');
-      }
+      // 생성 응답의 board_id로 바로 상세 진입
+      await handleBoardDetail(created.board_id);
     } catch (error: any) {
-      console.error('보드 생성 실패:', error);
-      Alert.alert('오류', '보드 생성에 실패했습니다.');
+      console.error('보드 생성 실패:', error.response?.data || error);
+      Alert.alert(
+        '오류',
+        error.response?.data?.error || '보드 생성에 실패했습니다.'
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -134,6 +175,7 @@ export default function BoardScreen() {
       setVisitedAt(data.visited_at);
       setActiveTab('이미지');
       setEditing(false);
+      setMemoEditing(false); // [추가] 다른 보드를 열 때 메모 편집 상태 초기화
     } catch (error) {
       console.error('보드 상세 조회 실패:', error);
       Alert.alert('오류', '보드 상세 정보를 불러오지 못했습니다.');
@@ -144,9 +186,19 @@ export default function BoardScreen() {
   const handleUpdateBoard = async () => {
     if (!selectedTravel) return;
 
+    // [추가] 서버 400 방지용 검증
+    if (!boardTitle.trim()) {
+      Alert.alert('알림', '보드 이름을 입력해주세요.');
+      return;
+    }
+    if (!isValidDate(visitedAt)) {
+      Alert.alert('알림', '날짜를 YYYY-MM-DD 형식으로 입력해주세요.');
+      return;
+    }
+
     try {
       await updateBoard(selectedTravel, {
-        board_title: boardTitle,
+        board_title: boardTitle.trim(),
         visited_at: visitedAt,
       });
 
@@ -208,7 +260,7 @@ export default function BoardScreen() {
           {/* 여행 정보 */}
           <Text style={styles.title}>{selectedBoard?.board_title}</Text>
           <Text style={styles.date}>{selectedBoard?.visited_at}</Text>
-          <Text style={styles.places}>{selectedBoard?.places.map((place) => place.destination_name).join(' . ')}</Text>
+          <Text style={styles.places}>{selectedBoard?.course_title}</Text>
 
 
           {editing ? (
@@ -225,20 +277,34 @@ export default function BoardScreen() {
                 value={visitedAt}
                 onChangeText={setVisitedAt}
                 placeholder="방문일 (YYYY-MM-DD)"
+                maxLength={10}
               />
 
               <Pressable style={styles.saveButton} onPress={handleUpdateBoard}>
                 <Text style={styles.saveButtonText}>수정 저장</Text>
               </Pressable>
+
+              {/* [추가] 수정 취소 */}
+              <Pressable
+                style={[styles.editButton, { alignSelf: 'flex-end', marginTop: 8 }]}
+                onPress={() => {
+                  setBoardTitle(selectedBoard.board_title);
+                  setVisitedAt(selectedBoard.visited_at);
+                  setEditing(false);
+                }}
+              >
+                <Text style={styles.editButtonText}>취소</Text>
+              </Pressable>
             </>
           ) : (
             <>
               <View style={styles.buttonContainer}>
+                {/* [변경] handleUpdateBoard → setEditing(true) */}
                 <Pressable
                   style={styles.editButton}
-                  onPress={handleUpdateBoard}
+                  onPress={() => setEditing(true)}
                 >
-                  <Text style={styles.editButtonText}>보드 수정</Text>
+                  <Text style={styles.editButtonText}>이름 수정</Text>
                 </Pressable>
 
                 <Pressable
@@ -317,10 +383,9 @@ export default function BoardScreen() {
                       if (!selectedTravel) return;
 
                       try {
+                        // [변경] PATCH는 보낸 값만 바뀌므로 메모만 전송
                         await updateBoard(selectedTravel, {
-                          board_title: boardTitle,
                           board_context: boardContext,
-                          visited_at: visitedAt,
                         });
 
                         const updatedBoard = await getBoardDetail(selectedTravel);
@@ -406,44 +471,134 @@ export default function BoardScreen() {
 
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>내 여행</Text>
+          <Text style={styles.sectionTitle}>내 트래블보드</Text>
 
           {loading ? (
-            <Text>여행 목록을 불러오는 중...</Text>
-          ) : courses.length === 0 ? (
+            <Text>보드 목록을 불러오는 중...</Text>
+          ) : boards.length === 0 ? (
             <Text style={styles.description}>
-              아직 생성한 코스가 없습니다.
+              아직 생성한 트래블보드가 없습니다.
             </Text>
           ) : (
-            courses.map((course) => {
-              const hasBoard = boards.some(
-                (board) => board.course_id === course.course_id
-              );
+            boards.map((board) => (
+              <Pressable
+                key={board.board_id}
+                style={styles.travelCard}
+                onPress={() => handleBoardDetail(board.board_id)}
+              >
+                <View style={styles.travelInfo}>
+                  <Text style={styles.travelTitle}>
+                    {board.board_title}
+                  </Text>
 
-              return (
-                <Pressable
-                  key={course.course_id}
-                  style={styles.travelCard}
-                  onPress={() => handleSelectCourse(course)}
-                >
-                  <View style={styles.travelInfo}>
-                    <Text style={styles.travelTitle}>
-                      {course.course_title}
-                    </Text>
+                  <Text style={styles.travelPlaces}>
+                    {board.course_title}
+                  </Text>
 
-                    <Text style={styles.travelPlaces}>
-                      여행지 {course.destination_count}곳
-                    </Text>
+                  <Text style={styles.travelDate}>
+                    {board.visited_at}
+                  </Text>
+                </View>
 
-                    <Text style={styles.travelDate}>
-                      {hasBoard ? '여행 기록 보기' : '선택하여 트래블보드 만들기'}
+                <Text style={styles.arrow}>›</Text>
+              </Pressable>
+            ))
+          )}
+        </View>
+
+        {/* [변경] 코스 선택 → 이름/날짜 입력 → 생성 */}
+        <View style={styles.section}>
+          <Pressable
+            style={styles.saveButton}
+            onPress={() => {
+              setShowCourseSelect(!showCourseSelect);
+              setSelectedCourse(null);
+            }}
+          >
+            <Text style={styles.saveButtonText}>
+              {showCourseSelect ? '만들기 닫기' : '트래블보드 만들기'}
+            </Text>
+          </Pressable>
+
+          {showCourseSelect && (
+            <View style={{ marginTop: 20 }}>
+              {selectedCourse === null ? (
+                <>
+                  {/* 1단계: 코스 선택 */}
+                  <Text style={styles.sectionTitle}>코스를 선택하세요</Text>
+
+                  {courses.length === 0 ? (
+                    <Text style={styles.description}>
+                      생성한 코스가 없습니다.
                     </Text>
+                  ) : (
+                    courses.map((course) => (
+                      <Pressable
+                        key={course.course_id}
+                        style={styles.travelCard}
+                        onPress={() => handleSelectCourse(course)}
+                      >
+                        <View style={styles.travelInfo}>
+                          <Text style={styles.travelTitle}>
+                            {course.course_title}
+                          </Text>
+
+                          <Text style={styles.travelPlaces}>
+                            여행지 {course.destination_count}곳
+                          </Text>
+                        </View>
+
+                        <Text style={styles.arrow}>›</Text>
+                      </Pressable>
+                    ))
+                  )}
+                </>
+              ) : (
+                <>
+                  {/* 2단계: 이름 / 날짜 입력 */}
+                  <Pressable
+                    style={styles.backButton}
+                    onPress={() => setSelectedCourse(null)}
+                  >
+                    <Text style={styles.backText}>‹</Text>
+                    <Text style={styles.backLabel}>코스 다시 선택</Text>
+                  </Pressable>
+
+                  <Text style={styles.sectionTitle}>
+                    {selectedCourse.course_title}
+                  </Text>
+
+                  <View style={styles.expenseBox}>
+                    <Text style={styles.expenseLabel}>트래블보드 이름</Text>
+                    <TextInput
+                      style={styles.expenseInput}
+                      value={newTitle}
+                      onChangeText={setNewTitle}
+                      placeholder="보드 이름을 입력하세요."
+                      placeholderTextColor="#AAAAAA"
+                    />
+
+                    <Text style={styles.expenseLabel}>여행 날짜</Text>
+                    <TextInput
+                      style={styles.expenseInput}
+                      value={newDate}
+                      onChangeText={setNewDate}
+                      placeholder="YYYY-MM-DD (예: 2026-12-02)"
+                      placeholderTextColor="#AAAAAA"
+                      keyboardType="numbers-and-punctuation"
+                      maxLength={10}
+                    />
                   </View>
 
-                  <Text style={styles.arrow}>›</Text>
-                </Pressable>
-              );
-            })
+                  <Pressable
+                    style={styles.saveButton}
+                    onPress={handleCreateBoard}
+                  >
+                    <Text style={styles.saveButtonText}>트래블보드 생성</Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
           )}
         </View>
 
