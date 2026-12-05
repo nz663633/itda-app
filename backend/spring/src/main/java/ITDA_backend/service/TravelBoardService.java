@@ -4,13 +4,17 @@ import ITDA_backend.dto.BoardRequest;
 import ITDA_backend.dto.BoardResponse;
 import ITDA_backend.entity.Course;
 import ITDA_backend.entity.TravelBoard;
+import ITDA_backend.entity.TravelBoardImage;
 import ITDA_backend.repository.CourseRepository;
 import ITDA_backend.repository.DestinationRepository;
+import ITDA_backend.repository.TravelBoardImageRepository;
 import ITDA_backend.repository.TravelBoardRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 
@@ -20,6 +24,10 @@ public class TravelBoardService {
     private final TravelBoardRepository travelBoardRepository;
     private final CourseRepository courseRepository;
     private final DestinationRepository destinationRepository;
+    private final TravelBoardImageRepository travelBoardImageRepository;
+    private final FirebaseStorageService firebaseStorageService;
+
+    private static final int MAX_PHOTOS = 20; // 보드당 사진 최대 장수
 
     // 생성
     @Transactional
@@ -65,7 +73,7 @@ public class TravelBoardService {
         return new BoardResponse.Detail(
                 b.getBoardId(), b.getBoardTitle(), b.getBoardContext(),
                 courseIdOf(b), courseTitleOf(b), placesOf(b),
-                List.of(), List.of(), // 사진, 지출은 2차
+                photosOf(b.getBoardId()), List.of(), // 지출은 2차
                 b.getVisitedAt(), b.getCreatedAt(), b.getUpdatedAt());
     }
 
@@ -85,7 +93,37 @@ public class TravelBoardService {
     // 삭제
     @Transactional
     public void delete(Integer userId, Integer boardId) {
-        travelBoardRepository.delete(findMyBoard(userId, boardId));
+        TravelBoard b = findMyBoard(userId, boardId);
+        List<String> urls = travelBoardImageRepository.findByBoardIdOrderByImageIdAsc(b.getBoardId()).stream()
+                .map(TravelBoardImage::getImageUrl)
+                .toList();
+        travelBoardRepository.delete(b); // 사진 DB 행은 DB가 같이 삭제(CASCADE)
+        deleteStorageFilesAfterCommit(urls);
+    }
+
+    // 사진 등록 (앱이 Firebase Storage에 올린 뒤 주소만 보냄)
+    @Transactional
+    public BoardResponse.Photo addPhoto(Integer userId, Integer boardId, BoardRequest.AddPhoto req) {
+        TravelBoard b = findMyBoard(userId, boardId);
+
+        String imageUrl = requireText(req.imageUrl(), "image_url을 입력해주세요");
+        if (travelBoardImageRepository.countByBoardId(b.getBoardId()) >= MAX_PHOTOS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "사진은 보드당 최대 " + MAX_PHOTOS + "장까지 등록할 수 있습니다");
+        }
+
+        TravelBoardImage image = travelBoardImageRepository.save(new TravelBoardImage(b.getBoardId(), imageUrl));
+        return new BoardResponse.Photo(image.getImageId(), image.getImageUrl());
+    }
+
+    // 사진 삭제 (DB 기록만 지움. Firebase Storage의 파일은 앱이 지움)
+    @Transactional
+    public void deletePhoto(Integer userId, Integer boardId, Integer photoId) {
+        TravelBoard b = findMyBoard(userId, boardId);
+        TravelBoardImage image = travelBoardImageRepository.findByImageIdAndBoardId(photoId, b.getBoardId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "사진을 찾을 수 없습니다"));
+        travelBoardImageRepository.delete(image);
+        deleteStorageFilesAfterCommit(List.of(image.getImageUrl()));
     }
 
     // 공통: 보드 찾고 내건지 확인 (없으면 404, 남의거면 403)
@@ -110,6 +148,25 @@ public class TravelBoardService {
     // DB board_context가 NOT NULL이라 null은 ""로 바꿔서 저장
     private String optionalText(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    // DB 삭제가 확정(커밋)된 뒤에만 Storage 파일 삭제 (DB가 롤백되면 파일은 남겨둠)
+    private void deleteStorageFilesAfterCommit(List<String> urls) {
+        if (urls.isEmpty()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                urls.forEach(firebaseStorageService::deleteByUrl);
+            }
+        });
+    }
+
+    private List<BoardResponse.Photo> photosOf(Integer boardId) {
+        return travelBoardImageRepository.findByBoardIdOrderByImageIdAsc(boardId).stream()
+                .map(i -> new BoardResponse.Photo(i.getImageId(), i.getImageUrl()))
+                .toList();
     }
 
     // 코스가 삭제된 보드면 null
