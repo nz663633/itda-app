@@ -16,5 +16,9 @@ jwt:
   expiration-ms: 3600000
   refresh-expiration-days: 30
 
+firebase:
+  service-account-base64: ${FIREBASE_SERVICE_ACCOUNT_BASE64:}  # 실제 값은 .env에 (깃에 안 올라감)
+  storage-bucket: ${FIREBASE_STORAGE_BUCKET:}
+
 server:
   port: ${PORT:3000}

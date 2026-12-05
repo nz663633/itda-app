@@ -45,4 +45,20 @@ public class TravelBoardController {
         travelBoardService.delete(userId, id);
         return Map.of("success", true);
     }
+
+    @PostMapping("/{id}/photos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public BoardResponse.Photo addPhoto(@RequestAttribute("userId") Integer userId,
+                                        @PathVariable Integer id,
+                                        @RequestBody BoardRequest.AddPhoto request) {
+        return travelBoardService.addPhoto(userId, id, request);
+    }
+
+    @DeleteMapping("/{id}/photos/{photoId}")
+    public Map<String, Boolean> deletePhoto(@RequestAttribute("userId") Integer userId,
+                                            @PathVariable Integer id,
+                                            @PathVariable Integer photoId) {
+        travelBoardService.deletePhoto(userId, id, photoId);
+        return Map.of("success", true);
+    }
 }
