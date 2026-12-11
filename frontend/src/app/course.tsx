@@ -84,7 +84,7 @@ const [showDetail, setShowDetail] = useState(false);
   
 const [loadingDetail, setLoadingDetail] = useState(false);
   
-// 케밥 메뉴를 연 코스
+// 케밥 메뉴
   
 const [menuCourse, setMenuCourse] = useState<Course | null>(null);
   

@@ -9,7 +9,6 @@ import { getCourses, Course } from '@/api/course';
 import { getBoards, getBoardDetail, Board } from '@/api/board';
 // 추억 카드에 쓸 데이터 (보드 + 대표 사진)
 type MemoryItem = Board & { thumbnail: string | null };
-// "2026-09-20" 또는 ISO 문자열 -> "2026.09.20"
 const formatDate = (value?: string | null) => {
   
 if (!value) return '';
@@ -66,7 +65,6 @@ const recentBoards = [...(boardRes.value ?? [])]
       
 .slice(0, 2);
     
-// 목록 API에는 사진이 없어서 상세에서 첫 사진만 가져옴
     
 const withPhotos = await Promise.all(
       
