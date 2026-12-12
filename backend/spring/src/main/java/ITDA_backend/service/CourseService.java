@@ -8,12 +8,18 @@ import ITDA_backend.entity.Destination;
 import ITDA_backend.repository.CourseDestinationRepository;
 import ITDA_backend.repository.CourseRepository;
 import ITDA_backend.repository.DestinationRepository;
+import ITDA_backend.route.DistanceMatrix;
+import ITDA_backend.route.DistanceProvider;
+import ITDA_backend.route.GeoPoint;
+import ITDA_backend.route.HaversineDistance;
+import ITDA_backend.route.RouteOptimizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +33,9 @@ public class CourseService {
     private final CourseRepository courseRepository;
     private final CourseDestinationRepository courseDestinationRepository;
     private final DestinationRepository destinationRepository;
+
+    // 동선 최적화 거리 계산: 위경도 직선거리(하버사인)
+    private static final DistanceProvider STRAIGHT_DISTANCE = new HaversineDistance();
 
     // 코스 생성
     @Transactional
@@ -127,6 +136,59 @@ public class CourseService {
         }
     }
 
+    // 동선 최적화 (첫 여행지 출발 고정, 돌아오지 않는 경로). 결과만 돌려주고 저장은 하지 않음
+    @Transactional(readOnly = true)
+    public CourseResponse.Optimize optimize(Integer userId, Integer courseId) {
+        findMyCourse(userId, courseId);
+
+        List<CourseDestination> current = courseDestinationRepository.findByCourseIdOrderByVisitOrderAsc(courseId);
+        if (current.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "코스에 여행지가 없습니다");
+        }
+
+        List<Integer> currentIds = current.stream().map(CourseDestination::getDestinationId).toList();
+        Map<Integer, Destination> destinationMap = destinationRepository.findAllById(currentIds).stream()
+                .collect(Collectors.toMap(Destination::getDestinationId, d -> d));
+
+        // 지금 담긴 순서대로 좌표 목록 만들기 (0번 = 첫 여행지 = 출발점)
+        List<Destination> ordered = currentIds.stream().map(destinationMap::get).toList();
+        List<GeoPoint> points = new ArrayList<>();
+        for (Destination d : ordered) {
+            if (!hasValidLocation(d)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "위치 정보가 없는 여행지가 있어 동선을 계산할 수 없습니다: " + d.getDestinationName());
+            }
+            points.add(new GeoPoint(d.getLatitude(), d.getLongitude()));
+        }
+
+        double[][] dist = DistanceMatrix.of(points, STRAIGHT_DISTANCE);
+        int[] before = RouteOptimizer.identity(points.size());
+
+        // 제안 방식(최근접 이웃 + 2-opt)과, 지금 순서에서 2-opt만 한 결과 중 더 짧은 쪽
+        // → 최적화 후 거리가 지금보다 길어지는 일이 없도록
+        int[] proposed = RouteOptimizer.optimize(dist);
+        int[] fromCurrent = RouteOptimizer.twoOpt(before, dist);
+        int[] best = RouteOptimizer.pathLength(proposed, dist) <= RouteOptimizer.pathLength(fromCurrent, dist)
+                ? proposed : fromCurrent;
+
+        List<Integer> newIds = new ArrayList<>();
+        List<CourseResponse.OptimizedDestination> items = new ArrayList<>();
+        for (int i = 0; i < best.length; i++) {
+            Destination d = ordered.get(best[i]);
+            newIds.add(d.getDestinationId());
+            items.add(new CourseResponse.OptimizedDestination(
+                    d.getDestinationId(), d.getDestinationName(), i + 1, d.getLatitude(), d.getLongitude()));
+        }
+
+        return new CourseResponse.Optimize(
+                courseId,
+                newIds,
+                items,
+                roundKm(RouteOptimizer.pathLength(before, dist)),
+                roundKm(RouteOptimizer.pathLength(best, dist)),
+                !newIds.equals(currentIds));
+    }
+
     // 코스에서 여행지 제거
     @Transactional
     public void removeDestination(Integer userId, Integer courseId, Integer destinationId) {
@@ -156,6 +218,19 @@ public class CourseService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "내 코스만 사용할 수 있습니다");
         }
         return course;
+    }
+
+    // 좌표가 비었거나 한국 범위를 벗어나면(예: 0,0) 위치 정보 없음으로 봄
+    private boolean hasValidLocation(Destination d) {
+        Double lat = d.getLatitude();
+        Double lon = d.getLongitude();
+        return lat != null && lon != null
+                && lat >= 33.0 && lat <= 39.0
+                && lon >= 124.0 && lon <= 132.0;
+    }
+
+    private double roundKm(double km) {
+        return Math.round(km * 100) / 100.0;
     }
 
     private String validTitle(String title) {
