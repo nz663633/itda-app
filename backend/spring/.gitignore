@@ -40,3 +40,9 @@ out/
 .env
 
 CLAUDE.md
+### 카카오 도보 거리 캐시 (실험용, 커밋 X) ###
+kakao-walk-cache*.csv
+
+### 실험 입력·결과 (원시 데이터는 팀 드라이브에 보관, 커밋 X) ###
+destinations.csv
+experiment_data/

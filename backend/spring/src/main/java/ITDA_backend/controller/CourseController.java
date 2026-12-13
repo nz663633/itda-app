@@ -57,6 +57,13 @@ public class CourseController {
         return Map.of("success", true);
     }
 
+    // 동선 최적화: 최적 순서와 전·후 총 거리만 돌려줌 (저장 X)
+    @PostMapping("/{courseId}/optimize")
+    public CourseResponse.Optimize optimize(@RequestAttribute("userId") Integer userId,
+                                            @PathVariable Integer courseId) {
+        return courseService.optimize(userId, courseId);
+    }
+
     @DeleteMapping("/{courseId}/destinations/{destinationId}")
     public Map<String, Boolean> removeDestination(@RequestAttribute("userId") Integer userId,
                                                   @PathVariable Integer courseId,

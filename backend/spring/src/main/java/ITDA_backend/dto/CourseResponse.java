@@ -23,4 +23,15 @@ public class CourseResponse {
     public record Update(Integer courseId, String courseTitle) {}
 
     public record AddDestination(Integer courseId, Integer destinationId, Integer visitOrder) {}
+
+    // 동선 최적화 결과 (저장은 하지 않음. 앱이 확인 후 destination_ids로 순서 변경 API 호출)
+    public record OptimizedDestination(Integer destinationId, String destinationName, Integer visitOrder,
+                                       Double latitude, Double longitude) {}
+
+    public record Optimize(Integer courseId,
+                           List<Integer> destinationIds,
+                           List<OptimizedDestination> destinations,
+                           Double beforeDistanceKm,
+                           Double afterDistanceKm,
+                           Boolean changed) {}
 }

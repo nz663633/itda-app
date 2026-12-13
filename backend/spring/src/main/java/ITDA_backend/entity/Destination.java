@@ -15,4 +15,8 @@ public class Destination {
     private String destinationName;
     private Double latitude;
     private Double longitude;
+    private String address;
+    private String imageUrl;
+    private String description;
+    private Integer sigunguId;
 }

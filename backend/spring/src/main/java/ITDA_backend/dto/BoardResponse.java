@@ -9,6 +9,8 @@ public class BoardResponse {
     public record Place(Integer destinationId, String destinationName,
                         Double latitude, Double longitude) {}
 
+    public record Photo(Integer imageId, String imageUrl) {}
+
     public record Create(Integer boardId, String boardTitle, LocalDate visitedAt) {}
 
     public record ListItem(Integer boardId, String boardTitle, Integer courseId,
@@ -18,7 +20,7 @@ public class BoardResponse {
 
     public record Detail(Integer boardId, String boardTitle, String boardContext,
                          Integer courseId, String courseTitle, List<Place> places,
-                         List<Object> photos, List<Object> expenses,
+                         List<Photo> photos, List<Object> expenses,
                          LocalDate visitedAt, LocalDateTime createdAt, LocalDateTime updatedAt) {}
 
     public record Update(Integer boardId, String boardTitle, String boardContext, LocalDate visitedAt) {}
