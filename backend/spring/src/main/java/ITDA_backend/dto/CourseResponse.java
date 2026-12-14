@@ -16,7 +16,8 @@ public class CourseResponse {
 
     public record ListResponse(List<ListItem> courses) {}
 
-    public record DestinationItem(Integer destinationId, String destinationName, Integer visitOrder) {}
+    public record DestinationItem(Integer destinationId, String destinationName, Integer visitOrder,
+                                  Double latitude, Double longitude) {}
 
     public record Detail(Integer courseId, String courseTitle, List<DestinationItem> destinations) {}
 

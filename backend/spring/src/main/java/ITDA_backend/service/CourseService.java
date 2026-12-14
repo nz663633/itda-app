@@ -73,10 +73,15 @@ public class CourseService {
                 .collect(Collectors.toMap(Destination::getDestinationId, d -> d));
 
         List<CourseResponse.DestinationItem> items = courseDestinations.stream()
-                .map(cd -> new CourseResponse.DestinationItem(
-                        cd.getDestinationId(),
-                        destinationMap.get(cd.getDestinationId()).getDestinationName(),
-                        cd.getVisitOrder()))
+                .map(cd -> {
+                    Destination d = destinationMap.get(cd.getDestinationId());
+                    return new CourseResponse.DestinationItem(
+                            cd.getDestinationId(),
+                            d.getDestinationName(),
+                            cd.getVisitOrder(),
+                            d.getLatitude(),
+                            d.getLongitude());
+                })
                 .toList();
 
         return new CourseResponse.Detail(course.getCourseId(), course.getCourseTitle(), items);
