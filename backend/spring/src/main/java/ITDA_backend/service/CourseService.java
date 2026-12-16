@@ -169,12 +169,8 @@ public class CourseService {
         double[][] dist = DistanceMatrix.of(points, STRAIGHT_DISTANCE);
         int[] before = RouteOptimizer.identity(points.size());
 
-        // 제안 방식(최근접 이웃 + 2-opt)과, 지금 순서에서 2-opt만 한 결과 중 더 짧은 쪽
-        // → 최적화 후 거리가 지금보다 길어지는 일이 없도록
-        int[] proposed = RouteOptimizer.optimize(dist);
-        int[] fromCurrent = RouteOptimizer.twoOpt(before, dist);
-        int[] best = RouteOptimizer.pathLength(proposed, dist) <= RouteOptimizer.pathLength(fromCurrent, dist)
-                ? proposed : fromCurrent;
+        // 제안 방식: 최근접 이웃으로 초기 순서를 만들고 2-opt로 개선 (논문·실험과 같은 방법)
+        int[] best = RouteOptimizer.optimize(dist);
 
         List<Integer> newIds = new ArrayList<>();
         List<CourseResponse.OptimizedDestination> items = new ArrayList<>();
