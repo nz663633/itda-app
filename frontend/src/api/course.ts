@@ -12,6 +12,8 @@ export type CourseDestination = {
   destination_id: number;
   destination_name: string;
   visit_order: number;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 // 코스 생성
@@ -85,4 +87,29 @@ export const updateCourseDestinationOrder = async (
   );
 
   return response.data;
+};
+
+//동선 최적화 결과 여행지
+export type OptimizedDestination = {
+  destination_id: number;
+  destination_name: string;
+  visit_order: number;
+  latitude: number;
+  longitude: number;
+};
+
+// 동선 최적화 결과
+export type CourseOptimizeResult = {
+  course_id: number;
+  destination_ids: number[];
+  destinations: OptimizedDestination[];
+  before_distance_km: number;
+  after_distance_km: number;
+  changed: boolean;
+};
+
+//동선 최적화
+export const optimizeCourse = async (courseId: number) => {
+  const response = await api.post(`/courses/${courseId}/optimize`);
+  return response.data as CourseOptimizeResult;
 };
